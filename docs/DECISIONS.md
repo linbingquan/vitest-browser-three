@@ -7,7 +7,6 @@
 > The project is currently an unpublished single-maintainer effort; we use
 > a lightweight single document instead of full ADR. If the contributor base
 > grows, this can be upgraded to an ADR directory.
-> Last reviewed: 2026-08-23.
 
 ## Upstream alignment
 
@@ -132,13 +131,19 @@ must be refactored into explicit parameters.
   while preserving the original rejection for the first caller — later calls
   throw synchronously via the `failed` flag (no unhandledrejection noise).
 
+## Raw compute buffer readback
+
+- **Decision**: integer readback helpers require the storage attribute
+  (`node.value`), not the TSL node itself. This gives compile-time safety
+  and keeps the helper's responsibility single; unlike the untyped upstream
+  prototype, we do not auto-unwrap nodes. Callers explicitly pass `.value`.
+
 ## Test classification
 
 - Pure math/expression tests (`test/math.test.ts`)
-- Real-world snippets (`test/real-world.test.ts`) — acceptance: covers new
-  compilation modes; geometry/context nodes refactored into explicit params
 - Multi-backend & probing tests (`test/backend.test.ts`)
 - Canary regression (`test/canary.test.ts`)
+- Raw compute & integer readback tests (`test/raw-compute.test.ts`)
 
 ### Type-safety governance for three internals
 
@@ -176,16 +181,3 @@ must be refactored into explicit parameters.
 - `closeAbs` remains available for explicit absolute tolerance.
 - CPU constants can be passed directly to `closeAbs` / `closeRel`; they are
   converted internally via `cpuToNode()`.
-
-## Upstream test snapshots
-
-- `test/upstream/` holds translations of selected GPU-native TSL unit tests
-  from three.js (`test/unit/addons/tsl/*.tests.js`, MIT), adapted from QUnit
-  to this library's `gpuTest` API.
-- They are a **one-time snapshot, not auto-synced**: upstream's prototype is
-  still in flux, and this library is a testing tool, not three.js's downstream
-  test suite. Source commit is pinned in `test/upstream/README.md`.
-- Selection criteria: broad function-type coverage (scalar/vector/color/matrix),
-  hand-derived closed-form expected values, and known compatibility with the
-  pinned three version. Revisit on every three upgrade; port more files only
-  as needed.

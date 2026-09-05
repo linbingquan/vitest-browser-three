@@ -5,7 +5,6 @@
 > 集中记录开发过程中的重要决策与实测平台怪癖，避免重复调研。
 > 本项目目前为未发布单人项目，采用轻量级单一文档而非完整 ADR；若未来贡
 > 献者增多，可平滑升级为 ADR 目录。
-> 最后审阅：2026-08-23。
 
 ## 上游对齐
 
@@ -113,13 +112,18 @@ instanceIndex 寻址、AssertWriteNode 式类型解析），不依赖深度耦�
   rejection 给首个调用者——后续调用经 failed 标记同步抛错（无
   unhandledrejection 噪音）。
 
+## 底层计算缓冲回读
+
+- **决策**：整数回读辅助函数要求传入底层 storage attribute（`node.value`），
+  而非 TSL 节点本身。这提供了编译时类型安全并保持辅助函数职责单一；与无
+  类型约束的上游原型不同，我们不自动解包节点。调用者显式传入 `.value`。
+
 ## 测试分类
 
 - 纯数学/表达式测试（`test/math.test.ts`）
-- 真实场景片段（`test/real-world.test.ts`）——收录标准：覆盖新的编译模
-  式；几何/上下文节点重构为显式参数
 - 多后端与探测测试（`test/backend.test.ts`）
 - canary 回归测试（`test/canary.test.ts`）
+- 底层计算与整数回读测试（`test/raw-compute.test.ts`）
 
 ### three 内部 API 的类型安全治理
 
@@ -149,14 +153,3 @@ instanceIndex 寻址、AssertWriteNode 式类型解析），不依赖深度耦�
   且难以推理。标准公式也是多数测试库做相对比较的惯例。
 - `closeAbs` 可用于显式绝对容差。
 - CPU 常量可直接传给 `closeAbs` / `closeRel`；内部经 `cpuToNode()` 转换。
-
-## 上游测试快照
-
-- `test/upstream/` 存放从 three.js（`test/unit/addons/tsl/*.tests.js`，MIT
-  许可）精选移植的 GPU 原生 TSL 单元测试，已从 QUnit 改写为本库的
-  `gpuTest` API。
-- 这些测试是**一次性快照，不自动跟随上游**：上游原型仍在变动，且本库的定
-  位是测试工具而非 three.js 的下游测试套件。来源 commit 固定记录在
-  `test/upstream/README.md`。
-- 筛选标准：函数类型覆盖面广（标量/向量/颜色/矩阵）、期望值由闭式公式手工
-  推导、与锁定的 three 版本兼容。每次升级 three 时重新评估，按需增补文件。
