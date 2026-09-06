@@ -1,5 +1,6 @@
+// NOTE: WebGL2 backend does not support atomic operations in storage buffers,
+// so these tests are intentionally WebGPU-only.
 // Reference: three.js test/unit/addons/tsl/GPUAtomicsStorage.tests.js (MIT)
-// Ported as API validation example for rawComputeTest.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -17,6 +18,7 @@ import {
   bitNot,
 } from "three/tsl";
 import { rawComputeTest, readUintBuffer, readIntBuffer } from "../src/index.ts";
+import type { WebGPURenderer } from "three/webgpu";
 
 const WORKGROUP_SIZE = 8;
 
@@ -28,14 +30,22 @@ function makeIntCounter() {
   return instancedArray(1, "int").toAtomic();
 }
 
-async function seedUint(renderer: any, counter: any, value: number) {
+async function seedUint(
+  renderer: WebGPURenderer,
+  counter: ReturnType<typeof makeUintCounter>,
+  value: number,
+) {
   const kernel = Fn(() => {
     atomicStore(counter.element(uint(0)), uint(value));
   })().compute(1);
   await renderer.computeAsync(kernel);
 }
 
-async function seedInt(renderer: any, counter: any, value: number) {
+async function seedInt(
+  renderer: WebGPURenderer,
+  counter: ReturnType<typeof makeIntCounter>,
+  value: number,
+) {
   const kernel = Fn(() => {
     atomicStore(counter.element(int(0)), int(value));
   })().compute(1);

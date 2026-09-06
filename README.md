@@ -40,6 +40,7 @@ await gpuFuzzTest("sin", {
   test: (x) => sin(x),
   expected: (x) => Math.sin(x),
   tolerance: 1e-3,
+  absolute: true, // for periodic functions near zero crossings
 });
 ```
 
@@ -47,7 +48,7 @@ await gpuFuzzTest("sin", {
 
 - **Batch assertions**: One compute dispatch per test suite
 - **Multi-backend**: WebGPU with WebGL2 fallback, soft-skipped when unavailable
-- **Fuzz testing**: Deterministic inputs with CPU reference comparison
+- **Fuzz testing**: Deterministic inputs with CPU reference comparison, supporting both relative and absolute tolerance
 - **Type-safe**: Full TypeScript support
 
 ## Development
@@ -57,6 +58,16 @@ pnpm install   # install dependencies
 pnpm check     # format + lint + typecheck
 pnpm test      # browser-mode tests (requires playwright chromium)
 ```
+
+## Compatibility
+
+This library is developed and tested against `three@0.185.x` and `vitest@4.x`.
+
+It declares `three >=0.185.0` and `vitest >=4.0.0` as peer dependencies to allow flexibility. If you upgrade to a newer version and encounter issues:
+
+1. Check the runtime error messages for clues
+2. Consider pinning the dependency temporarily
+3. Open an issue with your three/vitest version if you believe it's a bug
 
 ## Contributing
 
