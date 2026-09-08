@@ -4,6 +4,7 @@
  */
 
 import { ZERO_FLOOR } from "./constants.ts";
+import { formatFloat } from "./format.ts";
 
 export type AssertionKind =
   | "eq"
@@ -59,6 +60,11 @@ export function compareComponents(
   kind: AssertionKind,
   tolerance: number,
 ): ComparisonResult[] {
+  if (actual.length !== expected.length) {
+    throw new Error(
+      `[vitest-browser-three] compareComponents: actual length ${actual.length} != expected length ${expected.length}`,
+    );
+  }
   return actual.map((a, i) => {
     const e = expected[i];
     let ok: boolean;
@@ -87,10 +93,6 @@ export function compareComponents(
     }
     return { index: i, actual: a, expected: e, ok };
   });
-}
-
-function formatFloat(n: number): string {
-  return Number.isInteger(n) ? `${n}.0` : String(n);
 }
 
 export function describeFailure(

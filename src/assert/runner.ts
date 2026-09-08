@@ -6,34 +6,34 @@
 import { Node, StorageInstancedBufferAttribute } from "three/webgpu";
 import type { TypedArray } from "three/webgpu";
 import { Fn, If, Stack, instanceIndex, storage, vec4 } from "three/tsl";
-import { getRenderer, type BackendName } from "../context.ts";
+import { getRenderer, type BackendName, resolveAvailableBackends } from "../context.ts";
 import { readStorage } from "../readback.ts";
-import { CANARY_VALUE, MAX_COLUMNS } from "./constants.ts";
+import { randomCanaryValue, MAX_COLUMNS } from "./constants.ts";
 import { getDefaultBackends } from "../config.ts";
-import { isBackendAvailable } from "../context.ts";
 import type { AssertionKind } from "./compare.ts";
 import { compareComponents, describeFailure } from "./compare.ts";
 import { cpuToNode, isNode } from "./convert.ts";
 import { AssertionNode } from "./assertion-node.ts";
+import { formatFloat } from "./format.ts";
 
 /** Anything an assertion can compare against: a TSL node or a CPU-side constant. */
 export type ExpectedValue = Node | number | number[] | TypedArray;
 
 export interface GPUAssert {
   /** Assert `actual` strictly equals `expected` component-wise; NaN never equals anything, including itself. */
-  eq: (actual: Node, expected: Node, message?: string) => void;
+  eq: (actual: Node, expected: ExpectedValue, message?: string) => void;
   /** Assert `actual` is within `tolerance` (absolute) of `expected` component-wise: |a - e| <= tolerance. */
   closeAbs: (actual: Node, expected: ExpectedValue, tolerance?: number, message?: string) => void;
   /** Assert `actual` is within `tolerance` (relative) of `expected` component-wise: |a - e| <= tolerance * max(|a|, |e|, 1e-12). */
   closeRel: (actual: Node, expected: ExpectedValue, tolerance?: number, message?: string) => void;
   /** Assert each component of `actual` is greater than the corresponding component of `expected`. */
-  greaterThan: (actual: Node, expected: Node, message?: string) => void;
+  greaterThan: (actual: Node, expected: ExpectedValue, message?: string) => void;
   /** Assert each component of `actual` is greater than or equal to the corresponding component of `expected`. */
-  greaterThanOrEqual: (actual: Node, expected: Node, message?: string) => void;
+  greaterThanOrEqual: (actual: Node, expected: ExpectedValue, message?: string) => void;
   /** Assert each component of `actual` is less than the corresponding component of `expected`. */
-  lessThan: (actual: Node, expected: Node, message?: string) => void;
+  lessThan: (actual: Node, expected: ExpectedValue, message?: string) => void;
   /** Assert each component of `actual` is less than or equal to the corresponding component of `expected`. */
-  lessThanOrEqual: (actual: Node, expected: Node, message?: string) => void;
+  lessThanOrEqual: (actual: Node, expected: ExpectedValue, message?: string) => void;
 }
 
 export const DEFAULT_TOLERANCE = 1e-6;
@@ -41,7 +41,9 @@ export const DEFAULT_TOLERANCE = 1e-6;
 export interface GPURunOptions {
   /**
    * Upper bound on assertions per gpuTest call. Buffers are sized
-   * maxAssertions * MAX_COLUMNS rows (+ canary). Default 64.
+   * `maxAssertions * MAX_COLUMNS` rows. The last row is reserved for the canary
+   * value, so the maximum number of actual assertions is `maxAssertions - 1`.
+   * Default 64 (i.e., up to 63 assertions).
    */
   maxAssertions?: number;
   /**
@@ -50,10 +52,6 @@ export interface GPURunOptions {
    * warning; if none are available the test fails.
    */
   backends?: BackendName[];
-}
-
-function formatFloat(n: number): string {
-  return Number.isInteger(n) ? `${n}.0` : String(n);
 }
 
 /** Implementation of gpuTest for a single backend; see gpuTest for contract. */
@@ -73,6 +71,11 @@ export async function runBackend(
   const expectedStorage = storage(expectedAttr, "vec4", totalRows);
 
   const renderer = await getRenderer(backend);
+
+  // Generated once per test × backend invocation, outside the Fn() callback
+  // (which may rebuild more than once) so every rebuild embeds the same
+  // literal. See randomCanaryValue() for why this cannot be a shared constant.
+  const canaryValue = randomCanaryValue();
 
   // One entry per built AssertionNode. The Fn callback may be invoked several
   // times across TSL's build stages; nodes MUST be reset at the start of each
@@ -102,26 +105,29 @@ export async function runBackend(
           message,
         }),
       );
-      Stack(nodes[nodes.length - 1] as never);
+      Stack(nodes[nodes.length - 1]);
     };
 
   const assertAPI: GPUAssert = {
-    eq: (a, e, msg) => makeAssertion("eq", 0, msg)(a, e),
+    eq: (a, e, msg) => makeAssertion("eq", 0, msg)(a, isNode(e) ? e : cpuToNode(e)),
     closeAbs: (a, e, tol = DEFAULT_TOLERANCE, msg) =>
-      makeAssertion("closeAbs", tol, msg)(a, isNode(e) ? e : cpuToNode(e as never)),
+      makeAssertion("closeAbs", tol, msg)(a, isNode(e) ? e : cpuToNode(e)),
     closeRel: (a, e, tol = DEFAULT_TOLERANCE, msg) =>
-      makeAssertion("closeRel", tol, msg)(a, isNode(e) ? e : cpuToNode(e as never)),
-    greaterThan: (a, e, msg) => makeAssertion("greaterThan", 0, msg)(a, e),
-    greaterThanOrEqual: (a, e, msg) => makeAssertion("greaterThanOrEqual", 0, msg)(a, e),
-    lessThan: (a, e, msg) => makeAssertion("lessThan", 0, msg)(a, e),
-    lessThanOrEqual: (a, e, msg) => makeAssertion("lessThanOrEqual", 0, msg)(a, e),
+      makeAssertion("closeRel", tol, msg)(a, isNode(e) ? e : cpuToNode(e)),
+    greaterThan: (a, e, msg) =>
+      makeAssertion("greaterThan", 0, msg)(a, isNode(e) ? e : cpuToNode(e)),
+    greaterThanOrEqual: (a, e, msg) =>
+      makeAssertion("greaterThanOrEqual", 0, msg)(a, isNode(e) ? e : cpuToNode(e)),
+    lessThan: (a, e, msg) => makeAssertion("lessThan", 0, msg)(a, isNode(e) ? e : cpuToNode(e)),
+    lessThanOrEqual: (a, e, msg) =>
+      makeAssertion("lessThanOrEqual", 0, msg)(a, isNode(e) ? e : cpuToNode(e)),
   };
 
   const kernel = Fn(() => {
     nodes.length = 0;
 
     If(instanceIndex.equal(canaryRow), () => {
-      actualStorage.element(instanceIndex).assign(vec4(CANARY_VALUE, 0, 0, 0));
+      actualStorage.element(instanceIndex).assign(vec4(canaryValue, 0, 0, 0));
     });
 
     fn(assertAPI);
@@ -134,9 +140,9 @@ export async function runBackend(
   const actualData = await readStorage(renderer, actualAttr);
 
   const canaryActual = actualData[canaryRow * 4];
-  if (Math.abs(canaryActual - CANARY_VALUE) > 1e-3) {
+  if (canaryActual !== canaryValue) {
     throw new Error(
-      `gpuTest "${name}": the compute kernel never ran (canary value missing — got ${formatFloat(canaryActual)}, expected ${formatFloat(CANARY_VALUE)}). ` +
+      `gpuTest "${name}": the compute kernel never ran (canary mismatch — got ${formatFloat(canaryActual)}, expected ${formatFloat(canaryValue)}). ` +
         `This usually means the shader failed to build (invalid WGSL, e.g. a NaN or otherwise malformed literal reaching generated shader source) ` +
         `and the failure was only reported asynchronously — check the browser console for the underlying GPU compile error. ` +
         `Without the canary, every assertion would have silently compared a never-written 0 against a never-written 0 and passed.`,
@@ -231,21 +237,7 @@ export async function gpuTest(
   }
 
   const requested = options.backends ?? getDefaultBackends();
-  const available: BackendName[] = [];
-  for (const backend of requested) {
-    if (await isBackendAvailable(backend)) {
-      available.push(backend);
-    } else {
-      console.warn(
-        `[vitest-browser-three] gpuTest "${name}": skipping unavailable "${backend}" backend.`,
-      );
-    }
-  }
-  if (available.length === 0) {
-    throw new Error(
-      `[vitest-browser-three] gpuTest "${name}": no requested GPU backends are available (requested: ${requested.join(", ")}).`,
-    );
-  }
+  const available = await resolveAvailableBackends(requested, `gpuTest "${name}"`);
 
   for (const backend of available) {
     try {
@@ -254,8 +246,11 @@ export async function gpuTest(
       // Tag failures with the backend so multi-backend runs are diagnosable;
       // append only, so message-based regex assertions keep matching.
       const suffix = `[backend: ${backend}]`;
-      if (error instanceof Error && !error.message.includes(suffix)) {
-        error.message = `${error.message}\n(failed on ${suffix})`;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes(suffix)) {
+        const wrapped = new Error(`${message}\n(failed on ${suffix})`);
+        wrapped.cause = error;
+        throw wrapped;
       }
       throw error;
     }

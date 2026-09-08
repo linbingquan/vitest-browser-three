@@ -36,13 +36,13 @@ browser: {
 Tests silently pass with all zeros (canary failure):
 
 ```
-[vitest-browser-three] Error: compute kernel never ran — canary value missing
+[vitest-browser-three] Error: gpuTest "nan-literal": the compute kernel never ran (canary mismatch — got 0.0, expected 1234.0). This usually means the shader failed to build...
 ```
 
 ### Common Causes
 
 1. **NaN literal in shader**: `float(Number.NaN)` is invalid WGSL
-2. **Division by zero**: Static division by zero
+2. **Division by zero that produces a non-finite literal** may trigger validation errors (not always; some compilers optimize it away)
 3. **Type mismatches**: Passing wrong type to TSL functions
 
 ### Debugging
@@ -129,10 +129,10 @@ The library handles this automatically — the canary and data comparisons share
 
 ```bash
 # Software (SwiftShader, default)
-vp test
+npx vitest
 
 # Hardware (requires Vulkan GPU)
-GPU_RENDER=hw vp test
+GPU_RENDER=hw npx vitest
 ```
 
 ### Limitations of Hardware Mode

@@ -1,6 +1,6 @@
 {
   "name": "vitest-browser-three",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "GPU-native assertions for three.js TSL expressions in Vitest Browser Mode.",
   "keywords": [
     "browser",
@@ -61,15 +61,15 @@
   "devDependencies": {
     "@types/node": "^26.4.1",
     "@types/three": "^0.185.4",
-    "@vitest/browser": "4.1.10",
-    "@vitest/browser-playwright": "4.1.10",
+    "@vitest/browser": "4.1.11",
+    "@vitest/browser-playwright": "4.1.11",
     "bumpp": "^11.1.0",
-    "playwright": "^1.62.1",
+    "playwright": "^1.63.0",
     "three": "^0.185.1",
     "typescript": "^7.0.2",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "4.1.10"
+    "vitest": "4.1.11"
   },
   "peerDependencies": {
     "three": ">=0.185.0",
@@ -78,7 +78,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "11.25.0",
+      "version": "12.3.4",
       "onFail": "download"
     }
   }

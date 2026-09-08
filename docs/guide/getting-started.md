@@ -3,21 +3,17 @@
 ## Installation
 
 ```bash
-# Install peer dependencies
-pnpm add three @types/three
-
-# Install dev dependencies
-pnpm add -D @vitest/browser @vitest/browser-playwright playwright vitest
+npm install -D three @types/three
+npm install -D @vitest/browser @vitest/browser-playwright playwright vitest
+npm install -D vitest-browser-three
 ```
-
-> If you use Vite+, you can also use `vp add` instead of `pnpm add`.
 
 ## Configure Vitest Browser Mode
 
 Add browser mode configuration to `vite.config.ts`:
 
 ```ts
-import { defineConfig } from "vite-plus";
+import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
@@ -42,33 +38,36 @@ export default defineConfig({
 });
 ```
 
-> If you're using standard `vitest/config` instead of `vite-plus`, replace the import accordingly.
-
 ## Write Your First Test
 
 ```ts
+import { it } from "vitest";
 import { gpuTest } from "vitest-browser-three";
 import { float, sin, vec3 } from "three/tsl";
 
-await gpuTest("vector math", ({ eq, closeRel }) => {
-  eq(float(2).add(3), float(5));
-  closeRel(sin(float(Math.PI / 2)), float(1), 1e-3);
-  closeRel(vec3(1, 2, 3).mul(2), vec3(2, 4, 6));
+it("vector math", async () => {
+  await gpuTest("vector math", ({ eq, closeRel }) => {
+    eq(float(2).add(3), float(5));
+    closeRel(sin(float(Math.PI / 2)), 1, 1e-3);
+    closeRel(vec3(1, 2, 3).mul(2), vec3(2, 4, 6));
+  });
 });
 ```
 
 ## Run Tests
 
 ```bash
-# Software rendering (default, works in containers/CI)
-vp test
+# Use Vitest CLI directly
+npx vitest
+
+# Or if you defined a "test" script in package.json
+npm test
 
 # Hardware rendering (requires GPU with Vulkan)
-GPU_RENDER=hw vp test
+GPU_RENDER=hw npx vitest
 ```
 
 ## Next Steps
 
 - [Configuration](./configuration.md) - Backend selection and options
 - [API Reference](./api/gpu-test.md) - All available assertion methods
-- [Examples](./examples/) - More test examples

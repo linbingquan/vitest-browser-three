@@ -1,5 +1,6 @@
 import type { WebGPURenderer } from "three/webgpu";
-import type { StorageInstancedBufferAttribute, BufferAttribute } from "three/webgpu";
+import type { StorageInstancedBufferAttribute } from "three/webgpu";
+import type { BufferAttribute } from "three";
 import type { BackendLike } from "./three-internals.ts";
 
 type TypedArray =
@@ -13,7 +14,6 @@ type TypedArray =
   | Uint8ClampedArray;
 
 /**
- * @internal
  * Read back the contents of a storage buffer attribute from the GPU.
  *
  * Uses the backend's built-in `getArrayBufferAsync`, which is available on
@@ -23,14 +23,7 @@ export async function readStorage(
   renderer: WebGPURenderer,
   attribute: StorageInstancedBufferAttribute,
 ): Promise<Float32Array> {
-  const backend = renderer.backend as unknown as BackendLike;
-  if (typeof backend.getArrayBufferAsync !== "function") {
-    throw new Error(
-      "[vitest-browser-three] Current three.js backend does not provide getArrayBufferAsync(). Please upgrade three.js.",
-    );
-  }
-  const buffer: ArrayBuffer = await backend.getArrayBufferAsync(attribute);
-  return new Float32Array(buffer.slice(0));
+  return readBufferAs(renderer, attribute, Float32Array);
 }
 
 /**
@@ -47,9 +40,12 @@ export async function readBufferAs<T extends TypedArray>(
   const backend = renderer.backend as unknown as BackendLike;
   if (typeof backend.getArrayBufferAsync !== "function") {
     throw new Error(
-      "[vitest-browser-three] Current three.js backend does not provide getArrayBufferAsync(). Please upgrade three.js.",
+      "[vitest-browser-three] Current three.js backend does not provide getArrayBufferAsync(), which is required for buffer readback.",
     );
   }
+  // The backend expects the concrete StorageInstancedBufferAttribute type; our
+  // public signature accepts the base BufferAttribute for flexibility.
   const arrayBuffer = await backend.getArrayBufferAsync(buffer as StorageInstancedBufferAttribute);
+  // Copy the buffer so the returned TypedArray is independent of any future GPU writes.
   return new TypedArrayConstructor(arrayBuffer.slice(0));
 }

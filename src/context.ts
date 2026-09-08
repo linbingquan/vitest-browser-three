@@ -22,7 +22,7 @@ const renderers: Record<BackendName, BackendEntry> = {
 };
 
 /** @internal Exported for library-internal use (e.g. src/index.ts cleanup); not part of the public API. */
-export function getRenderer(backend: BackendName = "webgpu"): Promise<WebGPURenderer> {
+export async function getRenderer(backend: BackendName = "webgpu"): Promise<WebGPURenderer> {
   const entry = renderers[backend];
   if (!entry.promise && !entry.failed) {
     const renderer = new WebGPURenderer({ antialias: false, ...BACKEND_OPTIONS[backend] });
@@ -30,11 +30,8 @@ export function getRenderer(backend: BackendName = "webgpu"): Promise<WebGPURend
     entry.promise = renderer.init().then(() => renderer);
     // Attach a non-rethrowing catch to mark failure and silence unhandled
     // rejection, while preserving the rejected state for the original caller.
-    entry.promise.catch((error) => {
+    entry.promise.catch(() => {
       entry.failed = true;
-      console.warn(
-        `[vitest-browser-three] "${backend}" backend is not available in this environment (${error?.message ?? error}) — tests requiring it will be skipped.`,
-      );
     });
   }
   if (entry.failed || !entry.promise) {
@@ -55,6 +52,35 @@ export async function isBackendAvailable(backend: BackendName): Promise<boolean>
   }
 }
 
+/**
+ * Filter a requested backend list down to those available in the current
+ * environment, soft-skipping unavailable backends with a warning. Throws if
+ * none are available.
+ *
+ * @param requested - Backends requested by the test (typically from options or defaults)
+ * @param context - Human-readable context for error messages, e.g. `gpuTest "my test"`
+ * @returns The list of available backends (non-empty)
+ */
+export async function resolveAvailableBackends(
+  requested: BackendName[],
+  context: string,
+): Promise<BackendName[]> {
+  const available: BackendName[] = [];
+  for (const backend of requested) {
+    if (await isBackendAvailable(backend)) {
+      available.push(backend);
+    } else {
+      console.warn(`[vitest-browser-three] ${context}: skipping unavailable "${backend}" backend.`);
+    }
+  }
+  if (available.length === 0) {
+    throw new Error(
+      `[vitest-browser-three] ${context}: no requested GPU backends are available (requested: ${requested.join(", ")}).`,
+    );
+  }
+  return available;
+}
+
 export async function disposeRenderer(backend?: BackendName): Promise<void> {
   if (backend) {
     const entry = renderers[backend];
@@ -71,12 +97,4 @@ export async function disposeRenderer(backend?: BackendName): Promise<void> {
   } else {
     await Promise.all([disposeRenderer("webgpu"), disposeRenderer("webgl")]);
   }
-}
-
-/** @internal test-only: inject a specific renderer instance for a backend. */
-export function __setRendererForTest(
-  renderer: WebGPURenderer,
-  backend: BackendName = "webgpu",
-): void {
-  renderers[backend] = { promise: Promise.resolve(renderer) };
 }

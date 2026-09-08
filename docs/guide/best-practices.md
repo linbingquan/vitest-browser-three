@@ -4,24 +4,27 @@
 
 ### Floating-Point Comparisons
 
-Use `closeRel` for most floating-point comparisons:
-
-```ts
-// Good: relative tolerance handles various scales
-closeRel(sin(float(x)), float(Math.sin(x)), 1e-5);
-
-// Avoid: absolute tolerance can fail at small values
-closeAbs(sin(float(x)), float(Math.sin(x)), 1e-5);
-```
+Use `closeRel` for most floating-point comparisons.
+Consider `closeAbs` for periodic functions near zero crossings.
 
 ### SwiftShader Considerations
 
 SwiftShader (software renderer used in CI/containers) has reduced precision for transcendental functions:
 
 ```ts
-// SwiftShader fast-math sin has ~1e-5 relative error
-await gpuFuzzTest("sin", {
-  tolerance: 1e-3, // Use 1e-3 for trig functions (accounts for platform differences)
+import { it } from "vitest";
+import { gpuFuzzTest } from "vitest-browser-three";
+import { sin } from "three/tsl";
+
+it("sin", async () => {
+  // SwiftShader fast-math sin has ~1e-5 relative error
+  await gpuFuzzTest("sin", {
+    instances: 128,
+    input: (i) => (i / 128) * Math.PI * 2,
+    test: (x) => sin(x),
+    expected: (x) => Math.sin(x),
+    tolerance: 1e-3, // Use 1e-3 for trig functions (accounts for platform differences)
+  });
 });
 ```
 
@@ -35,6 +38,16 @@ Tolerance must account for:
 
 Start with 1e-3 for trig functions, or 1e-4 for simple arithmetic. If tests are flaky, relax the tolerance; if they pass consistently, you can try tightening it.
 
+### Sampling Near Discontinuities
+
+For functions with discontinuities (`fract`, `step`), use half-step sampling so inputs never land exactly on the boundary where f32 and f64 evaluations may disagree:
+
+```ts
+input: (i) => (i + 0.5) / instances; // instead of (i / n), instances = total test instances
+```
+
+This is especially important when the CPU reference computes in f64 while the GPU uses f32. See `docs/DECISIONS.md` for details.
+
 ### Integer Comparisons
 
 Use `eq` for integers and exact values:
@@ -47,21 +60,27 @@ eq(float(2).add(3), float(5)); // Exact match
 
 ### WebGPU vs WebGL
 
-| Feature         | WebGPU           | WebGL             |
-| --------------- | ---------------- | ----------------- |
-| Precision       | Full             | Limited           |
-| Performance     | Hardware         | Software fallback |
-| Storage buffers | Multi-read       | Single-read       |
-| Subgroups       | Via feature flag | Not supported     |
+| Feature         | WebGPU           | WebGL                                      |
+| --------------- | ---------------- | ------------------------------------------ |
+| Precision       | Full             | Limited                                    |
+| Performance     | Hardware         | Hardware (may fall back to software in CI) |
+| Storage buffers | Multi-read       | Single-read                                |
+| Subgroups       | Via feature flag | Not supported                              |
 
 ### Default Behavior
 
 Tests run against both backends by default. Use `backends` option to target specific backends:
 
 ```ts
-// WebGPU only (required for some features)
-await gpuTest("subgroup", ({ eq }) => eq(...), {
-  backends: ["webgpu"],
+import { it } from "vitest";
+import { gpuTest } from "vitest-browser-three";
+import { float } from "three/tsl";
+
+it("webgpu only", async () => {
+  // WebGPU only (required for some features)
+  await gpuTest("webgpu only", ({ eq }) => eq(float(2).add(3), float(5)), {
+    backends: ["webgpu"],
+  });
 });
 ```
 
@@ -71,13 +90,15 @@ The library uses a canary value to detect silent failures (e.g., shader compilat
 
 ```ts
 import { it, expect } from "vitest";
+import { gpuTest } from "vitest-browser-three";
+import { float } from "three/tsl";
 
 it("detects silent failures", async () => {
   await expect(
     gpuTest("nan-literal", ({ closeRel }) => {
       closeRel(float(Number.NaN).add(1), float(1));
     }),
-  ).rejects.toThrow(/canary value missing/);
+  ).rejects.toThrow(/canary mismatch/);
 });
 ```
 
@@ -122,15 +143,23 @@ closeRel(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
 Each `mat4` assertion occupies 4 rows. Set `maxAssertions` accordingly:
 
 ```ts
-await gpuTest(
-  "matrices",
-  ({ closeRel }) => {
-    // 2 mat4 assertions = 8 rows needed
-    closeRel(mat4(...), [...], 1e-6);
-    closeRel(mat4(...), [...], 1e-6);
-  },
-  { maxAssertions: 8 },
-);
+import { it } from "vitest";
+import { gpuTest } from "vitest-browser-three";
+import { Matrix4 } from "three/webgpu";
+import { mat4, vec4 } from "three/tsl";
+
+it("matrices", async () => {
+  await gpuTest(
+    "matrices",
+    ({ closeRel }) => {
+      // 2 mat4 assertions = 8 rows needed
+      const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
+      closeRel(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
+      closeRel(rot.mul(vec4(0, 1, 0, 1)), vec4(-1, 0, 0, 1), 1e-6);
+    },
+    { maxAssertions: 8 },
+  );
+});
 ```
 
 ## Test Organization
@@ -140,9 +169,15 @@ await gpuTest(
 Avoid `configureGPU` when running test files in parallel:
 
 ```ts
-// In parallel test files, use per-call backend option
-await gpuTest("test", ({ eq }) => eq(...), {
-  backends: ["webgpu"], // Instead of configureGPU
+import { it } from "vitest";
+import { gpuTest } from "vitest-browser-three";
+import { float } from "three/tsl";
+
+it("parallel test", async () => {
+  // In parallel test files, use per-call backend option
+  await gpuTest("parallel test", ({ eq }) => eq(float(2).add(3), float(5)), {
+    backends: ["webgpu"], // Instead of configureGPU
+  });
 });
 ```
 
@@ -157,8 +192,8 @@ import { gpuTest } from "vitest-browser-three"; // auto-disposes renderer
 For side-effect-free imports:
 
 ```ts
-import { disposeRenderer } from "vitest-browser-three/pure";
 import { afterAll } from "vitest";
+import { disposeRenderer } from "vitest-browser-three/pure";
 
 afterAll(async () => {
   await disposeRenderer();

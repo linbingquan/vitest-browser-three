@@ -15,49 +15,74 @@ expected values instead of a bare test id.
 ## Install
 
 ```bash
-pnpm add three @types/three
-pnpm add -D @vitest/browser @vitest/browser-playwright playwright vitest
+npm install -D three @types/three
+npm install -D @vitest/browser @vitest/browser-playwright playwright vitest
+npm install -D vitest-browser-three
 ```
 
-> If you use Vite+, you can also use `vp add` instead of `pnpm add`.
+> You can also use pnpm, yarn or other package managers.
 
 ## Quick Start
 
 ```ts
+import { it } from "vitest";
 import { gpuTest, gpuFuzzTest } from "vitest-browser-three";
 import { float, sin } from "three/tsl";
 
-// Declarative assertions
-await gpuTest("scalar math", ({ eq, closeRel }) => {
-  eq(float(2).add(3), float(5));
-  closeRel(sin(float(Math.PI / 2)), 1, 1e-3);
+it("declarative assertions", async () => {
+  await gpuTest("scalar math", ({ eq, closeRel }) => {
+    eq(float(2).add(3), float(5));
+    closeRel(sin(float(Math.PI / 2)), 1, 1e-3);
+  });
 });
 
-// Fuzz testing
-await gpuFuzzTest("sin", {
-  instances: 128,
-  input: (i) => (i / 128) * Math.PI * 2,
-  test: (x) => sin(x),
-  expected: (x) => Math.sin(x),
-  tolerance: 1e-3,
-  absolute: true, // for periodic functions near zero crossings
+it("fuzz testing", async () => {
+  await gpuFuzzTest("sin", {
+    instances: 128,
+    input: (i) => (i / 128) * Math.PI * 2,
+    test: (x) => sin(x),
+    expected: (x) => Math.sin(x),
+    tolerance: 1e-3,
+    absolute: true,
+  });
 });
 ```
 
 ## Features
 
-- **Batch assertions**: One compute dispatch per test suite
+- **Batch assertions**: A single compute dispatch per backend per test call
 - **Multi-backend**: WebGPU with WebGL2 fallback, soft-skipped when unavailable
 - **Fuzz testing**: Deterministic inputs with CPU reference comparison, supporting both relative and absolute tolerance
 - **Type-safe**: Full TypeScript support
+- **Raw compute access**: Full dispatch control, atomic memory, and integer buffer readback
 
-## Development
+## Pure API
 
-```bash
-pnpm install   # install dependencies
-pnpm check     # format + lint + typecheck
-pnpm test      # browser-mode tests (requires playwright chromium)
+For advanced users and library authors, the `vitest-browser-three/pure` entry
+exports the same core GPU test primitives **without any implicit side effects**.
+Unlike the main entry, it does not register a global `afterAll` hook to dispose
+renderers — you are in full control of backend selection, resource lifecycle,
+and test setup.
+
+```ts
+import { it, beforeAll, afterEach } from "vitest";
+import { gpuTest, configureGPU, disposeRenderer } from "vitest-browser-three/pure";
+import { float } from "three/tsl";
+
+beforeAll(() => configureGPU({ backends: ["webgpu"] }));
+afterEach(async () => {
+  await disposeRenderer();
+});
+
+it("manual setup", async () => {
+  await gpuTest("core assertion", ({ eq }) => {
+    eq(float(2).add(3), float(5));
+  });
+});
 ```
+
+See [docs/guide/pure.md](./docs/guide/pure.md) for full documentation, including
+`rawComputeTest` and low-level buffer readback.
 
 ## Compatibility
 
@@ -71,7 +96,9 @@ It declares `three >=0.185.0` and `vitest >=4.0.0` as peer dependencies to allow
 
 ## Contributing
 
-Contributions are welcome! See [docs/DECISIONS.md](./docs/DECISIONS.md) for design decisions.
+Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup, testing conventions, and release process.
+
+Design decisions are documented in [docs/DECISIONS.md](./docs/DECISIONS.md).
 
 ## License
 
