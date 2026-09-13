@@ -8,7 +8,7 @@ import {
   getDefaultBackends,
 } from "../src/index.ts";
 
-describe("stage-3: multi-backend support", () => {
+describe("multi-backend support", () => {
   it("probes at least one usable backend in this environment", async () => {
     const webgpu = await isBackendAvailable("webgpu");
     const webgl = await isBackendAvailable("webgl");
@@ -37,7 +37,7 @@ describe("stage-3: multi-backend support", () => {
     });
   });
 
-  it("fails when no requested backend is available", async () => {
+  it("throws when no requested backend is available", async () => {
     // Empty backends array is the only guaranteed-unavailable configuration
     // (no valid backend name can make it past configureGPU validation).
     // This tests the "no backends available" path, not the "invalid name" path.
@@ -50,10 +50,13 @@ describe("stage-3: multi-backend support", () => {
     expect(() => configureGPU({ backends: [] })).toThrow(/non-empty array/);
   });
 
-  it("configureGPU updates and restores library defaults", () => {
+  it("updates and restores the default backend list", () => {
     const original = getDefaultBackends();
-    configureGPU({ backends: ["webgl"] });
-    expect(getDefaultBackends()).toEqual(["webgl"]);
-    configureGPU({ backends: original });
+    try {
+      configureGPU({ backends: ["webgl"] });
+      expect(getDefaultBackends()).toEqual(["webgl"]);
+    } finally {
+      configureGPU({ backends: original });
+    }
   });
 });
