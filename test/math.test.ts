@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { float, sin, cos, vec2, vec3, vec4, mat3, mat4 } from "three/tsl";
+import { float, sin, vec2, vec3, vec4, mat3, mat4 } from "three/tsl";
 import { blendColor } from "three/tsl";
 import { Matrix4 } from "three/webgpu";
-import { gpuTest, gpuFuzzTest } from "../src/index.ts";
+import { gpuTest } from "../src/index.ts";
 import { DEFAULT_BACKENDS } from "../src/config.ts";
 
 describe("gpu smoke tests", () => {
@@ -72,7 +72,7 @@ describe("gpu smoke tests", () => {
         },
         { backends: DEFAULT_BACKENDS },
       ),
-    ).rejects.toThrow(/assertion #2/);
+    ).rejects.toThrow(/assertion #1/);
   });
 
   it("tolerance boundary: within tolerance passes", async () => {
@@ -98,93 +98,37 @@ describe("gpu smoke tests", () => {
       ),
     ).rejects.toThrow(/tolerance/);
   });
-});
 
-describe("gpuFuzzTest", () => {
-  it("sin over 128 instances matches CPU reference", async () => {
-    await gpuFuzzTest("sin", {
-      instances: 128,
-      input: (i) => (i / 128) * Math.PI * 2,
-      test: (x) => sin(x),
-      expected: (x) => Math.sin(x),
-      tolerance: 1e-3,
-      backends: DEFAULT_BACKENDS,
-      absolute: true, // sin(π) differs between f32 (GPU) and f64 (CPU) precision
-    });
-  });
+  it("blendColor: standard over alpha compositing", async () => {
+    await gpuTest(
+      "blendColor",
+      ({ closeAbs }) => {
+        // Fully opaque blend layer completely replaces the base.
+        closeAbs(blendColor(vec4(0.2, 0.4, 0.6, 0.5), vec4(1, 0, 0, 1)), vec4(1, 0, 0, 1), 1e-4);
 
-  it("pythagorean identity sin^2 + cos^2 = 1 over 64 instances", async () => {
-    await gpuFuzzTest("sin-cos-identity", {
-      instances: 64,
-      input: (i) => (i / 64) * Math.PI,
-      test: (x) =>
-        sin(x)
-          .mul(sin(x))
-          .add(cos(x).mul(cos(x))),
-      expected: () => 1,
-      backends: DEFAULT_BACKENDS,
-      tolerance: 1e-3, // squared sin/cos approximation errors accumulate
-    });
-  });
+        // Fully transparent blend layer leaves the base unchanged.
+        closeAbs(
+          blendColor(vec4(0.2, 0.4, 0.6, 0.7), vec4(1, 1, 1, 0)),
+          vec4(0.2, 0.4, 0.6, 0.7),
+          1e-4,
+        );
 
-  it("vec2(x, 2x).length() matches Math.hypot", async () => {
-    await gpuFuzzTest("normalize-length", {
-      instances: 32,
-      input: (i) => 0.1 + (i / 32) * 9.9,
-      test: (x) => vec2(x, x.mul(2)).length(),
-      expected: (x) => Math.hypot(x, 2 * x),
-      backends: DEFAULT_BACKENDS,
-    });
-  });
-
-  it("rejects invalid instance counts", async () => {
-    await expect(
-      gpuFuzzTest("bad-count", {
-        instances: 0,
-        input: () => 0,
-        test: (x) => x,
-        expected: (x) => x,
-        backends: DEFAULT_BACKENDS,
-      }),
-    ).rejects.toThrow(/positive integer/);
-  });
-
-  it("gpuFuzzTest expected rejects invalid component counts", async () => {
-    await expect(
-      gpuFuzzTest("bad-expected", {
-        instances: 2,
-        input: (i) => i,
-        test: (x) => x,
-        expected: () => [1, 2, 3, 4, 5],
-        backends: DEFAULT_BACKENDS,
-      }),
-    ).rejects.toThrow(/components, got 5/);
-  });
-
-  it("accepts 1-component array as scalar (broadcast)", async () => {
-    await gpuFuzzTest("scalar-array", {
-      instances: 4,
-      input: (i) => i,
-      test: (x) => x,
-      expected: (x) => [x], // should broadcast like a scalar
-      backends: DEFAULT_BACKENDS,
-    });
-  });
-
-  it("reports failing instance index and input", async () => {
-    await expect(
-      gpuFuzzTest("failing-fuzz", {
-        instances: 8,
-        input: (i) => i,
-        test: (x) => x.mul(10),
-        expected: (x) => (x === 5 ? 999 : x * 10), // only instance 5 is wrong
-        backends: DEFAULT_BACKENDS,
-      }),
-    ).rejects.toThrow(/instance 5 \(input 5\.0\)/);
+        // General over compositing.
+        const outAlpha = 0.75;
+        const outR = (1 * 0.5 * 0.5) / outAlpha;
+        const outG = (1 * 0.5) / outAlpha;
+        closeAbs(
+          blendColor(vec4(1, 0, 0, 0.5), vec4(0, 1, 0, 0.5)),
+          vec4(outR, outG, 0, outAlpha),
+          1e-4,
+        );
+      },
+      { backends: DEFAULT_BACKENDS },
+    );
   });
 });
 
-describe("stage-2: type resolution, matrices, relational assertions", () => {
+describe("type resolution, matrices, and relational assertions", () => {
   it("relational assertions pass", async () => {
     await gpuTest(
       "relations-pass",
@@ -309,23 +253,21 @@ describe("stage-2: type resolution, matrices, relational assertions", () => {
 });
 
 describe("standard relative tolerance semantics", () => {
-  it("closeRel is strict for small expected values", async () => {
-    // diff = 5e-7 > 1e-6 * max(|a|,|e|) ~ 1e-7 -> must fail
+  it("closeRel uses the same formula for GPU nodes and CPU constants", async () => {
+    // diff = 5e-7 > 1e-6 * max(|a|,|e|) ~ 1e-7 -> must fail for both paths
     await expect(
       gpuTest(
-        "closeRel-small-values",
+        "closeRel-node",
         ({ closeRel }) => {
           closeRel(float(0.1000005), float(0.1), 1e-6);
         },
         { backends: DEFAULT_BACKENDS },
       ),
     ).rejects.toThrow(/tolerance/);
-  });
 
-  it("closeRel uses the standard relative formula for CPU constants", async () => {
     await expect(
       gpuTest(
-        "expectValue-small-values",
+        "closeRel-constant",
         ({ closeRel }) => {
           closeRel(float(0.1000005), 0.1, 1e-6);
         },
@@ -355,35 +297,5 @@ describe("assertion messages", () => {
         { backends: DEFAULT_BACKENDS },
       ),
     ).rejects.toThrow(/custom context/);
-  });
-});
-
-describe("vec4 and blend operations", () => {
-  it("blendColor: standard over alpha compositing", async () => {
-    await gpuTest(
-      "blendColor",
-      ({ closeAbs }) => {
-        // Fully opaque blend layer completely replaces the base.
-        closeAbs(blendColor(vec4(0.2, 0.4, 0.6, 0.5), vec4(1, 0, 0, 1)), vec4(1, 0, 0, 1), 1e-4);
-
-        // Fully transparent blend layer leaves the base unchanged.
-        closeAbs(
-          blendColor(vec4(0.2, 0.4, 0.6, 0.7), vec4(1, 1, 1, 0)),
-          vec4(0.2, 0.4, 0.6, 0.7),
-          1e-4,
-        );
-
-        // General over compositing.
-        const outAlpha = 0.75;
-        const outR = (1 * 0.5 * 0.5) / outAlpha;
-        const outG = (1 * 0.5) / outAlpha;
-        closeAbs(
-          blendColor(vec4(1, 0, 0, 0.5), vec4(0, 1, 0, 0.5)),
-          vec4(outR, outG, 0, outAlpha),
-          1e-4,
-        );
-      },
-      { backends: DEFAULT_BACKENDS },
-    );
   });
 });

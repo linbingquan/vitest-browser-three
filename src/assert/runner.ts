@@ -65,10 +65,10 @@ export async function runBackend(
   const canaryRow = totalRows - 1;
   const maxUsableAssertions = maxAssertions - 1;
 
-  const actualAttr = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  const expectedAttr = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  const actualStorage = storage(actualAttr, "vec4", totalRows);
-  const expectedStorage = storage(expectedAttr, "vec4", totalRows);
+  const actualBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
+  const expectedBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
+  const actualStorage = storage(actualBuffer, "vec4", totalRows);
+  const expectedStorage = storage(expectedBuffer, "vec4", totalRows);
 
   const renderer = await getRenderer(backend);
 
@@ -105,6 +105,11 @@ export async function runBackend(
           message,
         }),
       );
+      // Stack() registers this assertion into the current Fn's statement sequence.
+      // AssertionNode writes its data through setup()'s writeColumn callbacks;
+      // a node that is not stacked is never compiled, so its columns would
+      // silently never reach the storage buffers (all reads return 0, assertions
+      // pass without firing).
       Stack(nodes[nodes.length - 1]);
     };
 
@@ -137,7 +142,7 @@ export async function runBackend(
 
   // WebGL2 storage buffers are effectively single-read: read each buffer once
   // and share the arrays between the canary check and the comparisons.
-  const actualData = await readStorage(renderer, actualAttr);
+  const actualData = await readStorage(renderer, actualBuffer);
 
   const canaryActual = actualData[canaryRow * 4];
   if (canaryActual !== canaryValue) {
@@ -156,9 +161,10 @@ export async function runBackend(
     throw new Error(`gpuTest "${name}" contains no assertions.`);
   }
 
-  const expectedData = await readStorage(renderer, expectedAttr);
+  const expectedData = await readStorage(renderer, expectedBuffer);
 
   const failures: string[] = [];
+  const failedIds: number[] = [];
   nodes.forEach((node, id) => {
     const actual: number[] = [];
     const expected: number[] = [];
@@ -173,14 +179,16 @@ export async function runBackend(
     for (const d of results) {
       if (!d.ok) {
         failures.push(describeFailure(node.kind, node.tolerance, d, label));
+        failedIds.push(id);
         break; // one line per failing assertion
       }
     }
   });
 
   if (failures.length > 0) {
-    const dump = nodes
-      .map((node, id) => {
+    const dump = failedIds
+      .map((id) => {
+        const node = nodes[id];
         const actual: number[] = [];
         const expected: number[] = [];
         for (let c = 0; c < node.resolvedColumns; c++) {
