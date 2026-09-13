@@ -5,7 +5,8 @@ import { randomCanaryValue } from "./assert/constants.ts";
 import { getRenderer, resolveAvailableBackends, type BackendName } from "./context.ts";
 import { getDefaultBackends } from "./config.ts";
 import { readStorage } from "./readback.ts";
-import { DEFAULT_TOLERANCE, toVec4 } from "./assert.ts";
+import { DEFAULT_TOLERANCE } from "./assert/runner.ts";
+import { toVec4 } from "./assert/convert.ts";
 import { formatFloat } from "./assert/format.ts";
 import { closeRelCompare, closeAbsCompare } from "./assert/compare.ts";
 
@@ -86,15 +87,15 @@ async function runFuzzBackend(name: string, spec: FuzzSpec, backend: BackendName
   const totalRows = instances + 1;
   const canaryRow = instances;
 
-  const inputAttr = new StorageInstancedBufferAttribute(
+  const inputBuffer = new StorageInstancedBufferAttribute(
     Float32Array.from({ length: totalRows * 4 }, (_, k) =>
       k < instances * 4 ? inputValues[k >> 2] : 0,
     ),
     4,
   );
-  const inputStorage = storage(inputAttr, "vec4", totalRows);
-  const actualAttr = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  const actualStorage = storage(actualAttr, "vec4", totalRows);
+  const inputStorage = storage(inputBuffer, "vec4", totalRows);
+  const actualBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
+  const actualStorage = storage(actualBuffer, "vec4", totalRows);
   // NOTE: do not wrap expectedValues in a storage() node — creating a storage
   // node that is never used inside a kernel breaks backend buffer registration
   // for the attributes that ARE used (observed on three r0.185). Expected
@@ -119,7 +120,7 @@ async function runFuzzBackend(name: string, spec: FuzzSpec, backend: BackendName
     })().compute(totalRows),
   );
 
-  const actualData = await readStorage(renderer, actualAttr);
+  const actualData = await readStorage(renderer, actualBuffer);
 
   // Canary check: if the kernel failed to build, the canary will be
   // missing (read back as 0), preventing silent false positives from

@@ -1,18 +1,18 @@
 /**
  * Low-level GPU compute test utilities.
  *
- * These primitives provide full control over the dispatch shape, allowing tests
- * that need:
+ * These primitives provide full control over the dispatch shape for tests
+ * that cannot be expressed as `gpuTest` assertions, specifically those that need:
  * - Multiple workgroups cooperating through shared/atomic memory
  * - Workgroup/subgroup identity checks
- * - Integer-typed buffer readback (Uint32Array/Int32Array)
+ * - Integer-typed buffer readback (Uint32Array, Int32Array)
  *
  * For most TSL expression assertions, use the higher-level `gpuTest` instead.
  */
 import type { WebGPURenderer, StorageInstancedBufferAttribute } from "three/webgpu";
 import type { BufferAttribute } from "three";
 import { readBufferAs } from "./readback.ts";
-import { getRenderer, isBackendAvailable, type BackendName } from "./context.ts";
+import { getRenderer, type BackendName } from "./context.ts";
 
 export interface RawComputeTestOptions {
   /**
@@ -39,10 +39,15 @@ export interface RawComputeTestContext {
  *
  * Unlike `gpuTest` which batches assertions into a single dispatch, this
  * primitive lets the caller:
- * - Build and dispatch arbitrary TSL compute kernels
- * - Use shared/atomic memory across workgroups
- * - Read back integer-typed buffers
+ * - Build and dispatch compute kernels that **cannot be expressed as `gpuTest`
+ *   assertions** (e.g., multiple invocations cooperating through shared/atomic
+ *   memory)
+ * - Read back the integer-typed buffers that such kernels typically produce
+ *   (`Uint32Array`, `Int32Array`)
  * - Check workgroup/subgroup identity values
+ *
+ * For float assertions, use `gpuTest` / `gpuFuzzTest` — they handle readback,
+ * tolerance, and diagnostics end-to-end.
  *
  * The renderer is obtained from the shared cache (same as `gpuTest`).
  *
@@ -79,19 +84,12 @@ export async function rawComputeTest(
 ): Promise<void> {
   const { backend = "webgpu", requiredFeature } = options;
 
-  if (!(await isBackendAvailable(backend))) {
-    console.warn(
-      `[vitest-browser-three] rawComputeTest "${name}": skipping "${backend}" backend is not available in this environment.`,
-    );
-    return;
-  }
-
   let renderer: WebGPURenderer;
   try {
     renderer = await getRenderer(backend);
   } catch {
     console.warn(
-      `[vitest-browser-three] rawComputeTest "${name}": failed to get "${backend}" renderer.`,
+      `[vitest-browser-three] rawComputeTest "${name}": skipping unavailable "${backend}" backend.`,
     );
     return;
   }
@@ -124,6 +122,11 @@ export async function rawComputeTest(
  * **Important**: Pass `buffer.value` (the `StorageInstancedBufferAttribute`),
  * not the TSL node returned by `storage()` or `instancedArray().toAtomic()`.
  *
+ * **Type note**: The parameter type is intentionally broad (`BufferAttribute`
+ * | `StorageInstancedBufferAttribute`) because three.js's `storage()` node
+ * declares `.value` as the base class. A runtime `instanceof` check rejects
+ * non-storage attributes with a clear error, so callers do not need to cast.
+ *
  * @param renderer - The WebGPURenderer instance
  * @param buffer - Storage buffer attribute whose data is read back.
  * @returns Promise resolving to Uint32Array containing the buffer data
@@ -152,6 +155,11 @@ export async function readUintBuffer(
  *
  * **Important**: Pass `buffer.value` (the `StorageInstancedBufferAttribute`),
  * not the TSL node returned by `storage()` or `instancedArray().toAtomic()`.
+ *
+ * **Type note**: The parameter type is intentionally broad (`BufferAttribute`
+ * | `StorageInstancedBufferAttribute`) because three.js's `storage()` node
+ * declares `.value` as the base class. A runtime `instanceof` check rejects
+ * non-storage attributes with a clear error, so callers do not need to cast.
  *
  * @param renderer - The WebGPURenderer instance
  * @param buffer - Storage buffer attribute whose data is read back.
