@@ -90,6 +90,15 @@ export function compareComponents(
       case "lessThanOrEqual":
         ok = a <= e;
         break;
+      default: {
+        // Exhaustiveness check: if a new AssertionKind is added without a
+        // matching case above, `kind` will not be narrowed to `never` here
+        // and TypeScript will error on the assignment below.
+        const _exhaustive: never = kind;
+        throw new Error(
+          `[vitest-browser-three] compareComponents: unhandled assertion kind "${String(_exhaustive)}".`,
+        );
+      }
     }
     return { index: i, actual: a, expected: e, ok };
   });
