@@ -1,5 +1,5 @@
 import type { WebGPURenderer } from "three/webgpu";
-import type { StorageInstancedBufferAttribute } from "three/webgpu";
+import { StorageInstancedBufferAttribute } from "three/webgpu";
 import type { BufferAttribute } from "three";
 import type { BackendLike } from "./three-internals.ts";
 
@@ -14,6 +14,7 @@ type TypedArray =
   | Uint8ClampedArray;
 
 /**
+ * @internal
  * Read back the contents of a storage buffer attribute from the GPU.
  *
  * Uses the backend's built-in `getArrayBufferAsync`, which is available on
@@ -21,15 +22,15 @@ type TypedArray =
  */
 export async function readStorage(
   renderer: WebGPURenderer,
-  attribute: StorageInstancedBufferAttribute,
+  buffer: StorageInstancedBufferAttribute,
 ): Promise<Float32Array> {
-  return readBufferAs(renderer, attribute, Float32Array);
+  return readBufferAs(renderer, buffer, Float32Array);
 }
 
 /**
+ * @internal
  * Read back a storage buffer as a typed array.
  *
- * @internal
  * Generic helper for consistent buffer readback across different TypedArray types.
  */
 export async function readBufferAs<T extends TypedArray>(
@@ -43,9 +44,14 @@ export async function readBufferAs<T extends TypedArray>(
       "[vitest-browser-three] Current three.js backend does not provide getArrayBufferAsync(), which is required for buffer readback.",
     );
   }
-  // The backend expects the concrete StorageInstancedBufferAttribute type; our
-  // public signature accepts the base BufferAttribute for flexibility.
-  const arrayBuffer = await backend.getArrayBufferAsync(buffer as StorageInstancedBufferAttribute);
+  // Runtime check replaces the unchecked cast: a non-storage attribute
+  // fails with a clear message instead of a cryptic backend error.
+  if (!(buffer instanceof StorageInstancedBufferAttribute)) {
+    throw new Error(
+      `[vitest-browser-three] readBufferAs requires a StorageInstancedBufferAttribute, got ${buffer.constructor?.name ?? typeof buffer}.`,
+    );
+  }
+  const arrayBuffer = await backend.getArrayBufferAsync(buffer);
   // Copy the buffer so the returned TypedArray is independent of any future GPU writes.
   return new TypedArrayConstructor(arrayBuffer.slice(0));
 }
