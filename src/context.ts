@@ -87,9 +87,9 @@ export async function disposeRenderer(backend?: BackendName): Promise<void> {
     if (entry.promise) {
       try {
         const renderer = await entry.promise;
-        renderer.dispose();
+        await renderer.dispose();
       } catch {
-        // init failed; nothing to dispose
+        // init or dispose failed; cleanup is best-effort
       }
       delete entry.promise;
       entry.failed = false;
