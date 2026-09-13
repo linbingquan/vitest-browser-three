@@ -1,5 +1,7 @@
 # Best Practices
 
+> **Scope**: How to write robust tests **before** they fail. For diagnosing and fixing failures, see [troubleshooting.md](./troubleshooting.md).
+
 ## Tolerance Selection
 
 ### Floating-Point Comparisons
@@ -84,25 +86,29 @@ it("webgpu only", async () => {
 });
 ```
 
-## Canary Mechanism
+## Verify Your Environment
 
-The library uses a canary value to detect silent failures (e.g., shader compilation errors):
+Before writing many GPU tests, consider adding a fail-fast check to your
+`beforeAll` so that environments without any working backend fail loudly
+instead of silently skipping every test:
 
 ```ts
-import { it, expect } from "vitest";
-import { gpuTest } from "vitest-browser-three";
-import { float } from "three/tsl";
+import { beforeAll } from "vitest";
+import { isBackendAvailable } from "vitest-browser-three";
 
-it("detects silent failures", async () => {
-  await expect(
-    gpuTest("nan-literal", ({ closeRel }) => {
-      closeRel(float(Number.NaN).add(1), float(1));
-    }),
-  ).rejects.toThrow(/canary mismatch/);
+beforeAll(async () => {
+  const webgpu = await isBackendAvailable("webgpu");
+  const webgl = await isBackendAvailable("webgl");
+  if (!webgpu && !webgl) {
+    throw new Error("No GPU backend is available in this environment");
+  }
 });
 ```
 
-Never skip this test — it validates that failures are properly reported.
+If a shader fails to build, `gpuTest` / `gpuFuzzTest` will detect it
+automatically (via an internal canary) and throw a clear error — you
+do not need a separate pre-flight probe. For diagnostics, see
+[troubleshooting.md](./troubleshooting.md).
 
 ## Memory Management
 
@@ -166,7 +172,13 @@ it("matrices", async () => {
 
 ### Parallel Test Files
 
-Avoid `configureGPU` when running test files in parallel:
+`configureGPU` mutates global state. Vitest isolates test files across
+workers, but a single worker may run several files sequentially — and
+those files share module state. A `configureGPU` call in one file can
+therefore leak into the next file scheduled on the same worker.
+
+To avoid this cross-file coupling, prefer per-call `backends` options
+over `configureGPU`:
 
 ```ts
 import { it } from "vitest";
@@ -174,9 +186,9 @@ import { gpuTest } from "vitest-browser-three";
 import { float } from "three/tsl";
 
 it("parallel test", async () => {
-  // In parallel test files, use per-call backend option
+  // Per-call, worker-local
   await gpuTest("parallel test", ({ eq }) => eq(float(2).add(3), float(5)), {
-    backends: ["webgpu"], // Instead of configureGPU
+    backends: ["webgpu"],
   });
 });
 ```

@@ -19,15 +19,19 @@ gpuTest(name: string, fn: (ctx: GPUAssert) => void, options?: GPURunOptions): Pr
 
 ## Assertion Context
 
+- `actual`: must be a TSL node — the value computed on the GPU.
+- `expected`: can be a TSL node or a CPU-side constant (`number`, `number[]`,
+  `TypedArray`), converted internally to a TSL constant.
+
 ```ts
 interface GPUAssert {
-  eq: (actual: Node, expected: Node, message?: string) => void;
+  eq: (actual: Node, expected: ExpectedValue, message?: string) => void;
   closeAbs: (actual: Node, expected: ExpectedValue, tolerance?: number, message?: string) => void;
   closeRel: (actual: Node, expected: ExpectedValue, tolerance?: number, message?: string) => void;
-  greaterThan: (actual: Node, expected: Node, message?: string) => void;
-  greaterThanOrEqual: (actual: Node, expected: Node, message?: string) => void;
-  lessThan: (actual: Node, expected: Node, message?: string) => void;
-  lessThanOrEqual: (actual: Node, expected: Node, message?: string) => void;
+  greaterThan: (actual: Node, expected: ExpectedValue, message?: string) => void;
+  greaterThanOrEqual: (actual: Node, expected: ExpectedValue, message?: string) => void;
+  lessThan: (actual: Node, expected: ExpectedValue, message?: string) => void;
+  lessThanOrEqual: (actual: Node, expected: ExpectedValue, message?: string) => void;
 }
 ```
 
@@ -57,9 +61,21 @@ console.log(DEFAULT_TOLERANCE); // 1e-6
 
 ## Supported Types
 
-- Scalars: `float`, `int`, `uint`
-- Vectors: `vec2`, `vec3`, `vec4`
-- Matrices: `mat3`, `mat4`
+| Type                   | Recommended Assertions | Notes                                                                   |
+| ---------------------- | ---------------------- | ----------------------------------------------------------------------- |
+| `float`                | All                    | Standard case                                                           |
+| `int`, `uint`          | `eq`, relational       | Exact comparison                                                        |
+| `vec2`, `vec3`, `vec4` | All                    | Component-wise comparison                                               |
+| `mat3`, `mat4`         | All                    | Each matrix assertion uses 3–4 rows; adjust `maxAssertions` accordingly |
+| `color()`              | `closeRel`, `closeAbs` | Normalized to `vec3`                                                    |
+
+**`int` / `uint`**: integer equality is exact — prefer `eq`. Tolerance-based
+assertions (`closeAbs` / `closeRel`) still compile but rarely make sense
+for integers.
+
+**`color()`**: `color(hex)` nodes are normalized to `vec3` before type
+comparison. `eq(colorNode, vec3Node)` is valid, but `eq` against CPU
+constants like `[1, 0, 0]` may not match due to color-space conversion.
 
 ## Examples
 
@@ -165,42 +181,43 @@ it("with message", async () => {
 ### Type Mismatch
 
 ```ts
-import { it } from "vitest";
+import { it, expect } from "vitest";
 import { gpuTest } from "vitest-browser-three";
 import { float, vec3 } from "three/tsl";
 
-it("type error", async () => {
-  // Throws: type mismatch — comparing "float" against "vec3"
-  await gpuTest("type error", ({ eq }) => {
-    eq(float(1), vec3(1, 2, 3));
-  });
+it("type error is rejected", async () => {
+  await expect(
+    gpuTest("type error", ({ eq }) => {
+      eq(float(1), vec3(1, 2, 3));
+    }),
+  ).rejects.toThrow(/type mismatch/);
 });
 ```
 
 ### No Assertions
 
 ```ts
-import { it } from "vitest";
+import { it, expect } from "vitest";
 import { gpuTest } from "vitest-browser-three";
 
-it("empty", async () => {
-  // Throws: no assertions in test body
-  await gpuTest("empty", () => {});
+it("empty test is rejected", async () => {
+  await expect(gpuTest("empty", () => {})).rejects.toThrow(/no assertions/);
 });
 ```
 
 ### Tolerance Failure
 
 ```ts
-import { it } from "vitest";
+import { it, expect } from "vitest";
 import { gpuTest } from "vitest-browser-three";
 import { float } from "three/tsl";
 
-it("mismatch", async () => {
-  // Throws: outside tolerance
-  await gpuTest("mismatch", ({ closeRel }) => {
-    closeRel(float(1.001), float(1), 1e-6);
-  });
+it("tolerance mismatch is rejected", async () => {
+  await expect(
+    gpuTest("mismatch", ({ closeRel }) => {
+      closeRel(float(1.001), float(1), 1e-6);
+    }),
+  ).rejects.toThrow(/tolerance/);
 });
 ```
 

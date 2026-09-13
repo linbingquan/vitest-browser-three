@@ -15,12 +15,19 @@ expected values instead of a bare test id.
 ## Install
 
 ```bash
-npm install -D three @types/three
-npm install -D @vitest/browser @vitest/browser-playwright playwright vitest
-npm install -D vitest-browser-three
+# 1. Install the library and its peer dependencies
+npm install -D vitest-browser-three three vitest
+
+# 2. Install Vitest Browser Mode packages (Playwright example)
+npm install -D @vitest/browser @vitest/browser-playwright playwright
+
+# 3. TypeScript users only, if you see a missing "three" declaration error
+npm install -D @types/three
 ```
 
-> You can also use pnpm, yarn or other package managers.
+> If you already have Vitest Browser Mode configured, skip step 2.
+>
+> **Note:** Tested with Vitest 4.x, Playwright, and `three >=0.184.0`.
 
 ## Quick Start
 
@@ -84,11 +91,31 @@ it("manual setup", async () => {
 See [docs/guide/pure.md](./docs/guide/pure.md) for full documentation, including
 `rawComputeTest` and low-level buffer readback.
 
+## Checking GPU availability
+
+Use `isBackendAvailable` to check whether a backend can initialize
+(see [troubleshooting.md](./docs/guide/troubleshooting.md#checking-backend-availability)):
+
+```ts
+import { beforeAll } from "vitest";
+import { isBackendAvailable } from "vitest-browser-three";
+
+beforeAll(async () => {
+  if (!(await isBackendAvailable("webgpu")) && !(await isBackendAvailable("webgl"))) {
+    throw new Error("No GPU backend is available in this environment");
+  }
+});
+```
+
+If a shader fails to build, `gpuTest` / `gpuFuzzTest` will detect it
+automatically (via an internal canary) and throw a clear error — you
+do not need to probe manually.
+
 ## Compatibility
 
-This library is developed and tested against `three@0.185.x` and `vitest@4.x`.
+This library is developed and tested against `three >=0.184.0` and `vitest@4.x`.
 
-It declares `three >=0.185.0` and `vitest >=4.0.0` as peer dependencies to allow flexibility. If you upgrade to a newer version and encounter issues:
+It declares `three >=0.184.0` and `vitest >=4.0.0` as peer dependencies to allow flexibility. If you upgrade to a newer version and encounter issues:
 
 1. Check the runtime error messages for clues
 2. Consider pinning the dependency temporarily

@@ -68,22 +68,20 @@ const buffer = instancedArray(1, "int").toAtomic();
 const data = await readIntBuffer(renderer, buffer.value);
 ```
 
-## Integer vs Float Readback
+## Supported Buffer Types
 
 | Buffer Type    | Read Function    | Returns       |
 | -------------- | ---------------- | ------------- |
 | `uint` storage | `readUintBuffer` | `Uint32Array` |
 | `int` storage  | `readIntBuffer`  | `Int32Array`  |
 
-**Important**: Using the wrong read function can produce incorrect results:
+**For float assertions, use `gpuTest` / `gpuFuzzTest`.** They read back
+float buffers internally, apply tolerance handling, and produce
+component-wise failure diagnostics — no manual readback needed.
 
-```ts
-// WRONG: Uint32Array interprets the bits as unsigned
-const uintData = await readUintBuffer(renderer, floatBuffer.value);
-console.log(uintData[0]); // 1073741824 (bits of 2.0 as uint32)
-
-// CORRECT: Use appropriate read function for the buffer type
-```
+**Float buffers cannot be read back through the public API**, because
+any float scenario that `rawComputeTest` could express is also expressible
+through `gpuTest`, which provides a better testing experience.
 
 ## Usage with rawComputeTest
 
