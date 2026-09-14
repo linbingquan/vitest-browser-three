@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking**: Removed `configureGPU()`, `getDefaultBackends()`, and
+  `resetDefaultBackends()`. They mutated global state, which caused
+  cross-file coupling in Vitest workers. Backend selection is now
+  per-call only; `DEFAULT_BACKENDS` is a frozen readonly constant
+  (`['webgpu', 'webgl']`).
+
+  **Migration**:
+
+  Before:
+
+  ```ts
+  beforeAll(() => configureGPU({ backends: ["webgpu"] }));
+  ```
+
+  After — pass `backends` per call, or define a one-line wrapper:
+
+  ```ts
+  // Option A: per-call
+  await gpuTest("test", ({ eq }) => eq(float(1), float(1)), {
+    backends: ["webgpu"],
+  });
+
+  // Option B: file-local wrapper
+  const webgpuTest = (name, fn, opts = {}) =>
+    gpuTest(name, fn, { ...opts, backends: opts.backends ?? ["webgpu"] });
+  ```
+
+- `gpuTest` failure output now dumps only the failed assertions instead of
+  every assertion in the batch, making large-batch failures easier to read.
+
+### Compatibility
+
+- Verified against `three@0.184.0`, `three@0.185.1`, and `three@0.186.0` via local `vp test`.
+- Peer range widened from `three >=0.185.0` to `three >=0.184.0`.
+- Development dependencies upgraded to `three@0.186.0` and `@types/three@0.186.0`.
+
+### Fixed
+
+- Awaited `renderer.dispose()` during renderer cleanup to avoid a floating promise / unhandled rejection.
+- `readUintBuffer` / `readIntBuffer` now throw a clear error when passed a
+  non-storage `BufferAttribute`, instead of failing later with a cryptic
+  backend error.
+
+### Documentation
+
+- Clarified installation steps and added a compatibility note.
+
 ## [0.0.4] - 2026-09-09
 
 ### Added
@@ -41,6 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Corrected platform notes and backend failure message format.
 - Clarified that `pure` entry functions like `configureGPU` still mutate global state when called.
 
+Full Changelog: [v0.0.3...v0.0.4](https://github.com/linbingquan/vitest-browser-three/compare/v0.0.3...v0.0.4)
+
 ## [0.0.3] - 2026-09-06
 
 ### Added
@@ -58,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Corrected the WebGPU feature name in raw-compute examples (`subgroups`).
 - Removed an unnecessary unsigned conversion (`>>> 0`) in the atomic bitwise operations example.
 
+Full Changelog: [v0.0.2...v0.0.3](https://github.com/linbingquan/vitest-browser-three/compare/v0.0.2...v0.0.3)
+
 ## [0.0.2] - 2026-09-06
 
 ### Added
@@ -72,6 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated internal `docs/DECISIONS.md` with the latest design decisions.
 - Restructured the test suite by API functionality to improve maintainability.
 
+Full Changelog: [v0.0.1...v0.0.2](https://github.com/linbingquan/vitest-browser-three/compare/v0.0.1...v0.0.2)
+
 ## [0.0.1] - 2026-08-23
 
 ### Added
@@ -82,7 +139,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dual entry points: default (`vitest-browser-three`, with automatic GPU cleanup) and side-effect-free (`vitest-browser-three/pure`).
 - Multi-backend support with soft-skipping when a backend is unavailable.
 
+Full Changelog: [v0.0.1](https://github.com/linbingquan/vitest-browser-three/commits/v0.0.1)
+
 [0.0.4]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.1...v0.0.2
-[0.0.1]: https://github.com/linbingquan/vitest-browser-three/releases/tag/v0.0.1
+[0.0.1]: https://github.com/linbingquan/vitest-browser-three/commits/v0.0.1
