@@ -11,25 +11,56 @@
 参照上游：three.js 原型 GPU 测试工具（基于 QUnit），当前文件：
 
 - [`gpu-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-test-utils.js) — `gpuTest` / `gpuFuzzTest`
-- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-raw-test-utils.js) — `rawComputeTest`
+- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-raw-test-utils.js) — `rawComputeTest` / `readUintBuffer` / `readIntBuffer`
 
-| 维度                  | 上游                                                                       | 本库选择                                              | 理由                                                        |
-| --------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
-| gpuFuzzTest 形态      | `(name, count, buildFn, options)` 位置参数                                 | `(name, spec)` 对象                                   | 自文档化；CPU 参考值是本库核心目的                          |
-| fuzz 输入生成         | GPU 端基于 `instanceIndex`（buildFn 直接接收实例索引，由用户自行派生输入） | CPU 确定性函数 → storage 缓冲                         | 支持任意分布；与 CPU expected 函数模型匹配                  |
-| 每实例多断言          | site 预算制（`maxSitesPerInstance`）                                       | 单一 `test` 表达式                                    | 规避 WebGL2 transform-feedback 缓冲预算问题                 |
-| message 参数          | 有                                                                         | 有                                                    | 已实现并有测试与文档覆盖                                    |
-| 后端配置              | 仅单次调用 `backends` 选项                                                 | `configureGPU({ backends })` 设置库级默认 + 单次选项  | 更便于后端策略固定的测试套件                                |
-| 渲染器生命周期        | 共享缓存，无自动清理                                                       | 共享缓存 + 主入口自动清理（`afterAll`）               | 减少样板代码；pure 入口保留手动控制选项                     |
-| Canary 值生成         | 每次 test × backend 随机生成（`randomCanaryValue()`）                      | 每次 test × backend 随机生成（`randomCanaryValue()`） | 已采用上游策略，防止 WebGL2 fallback 上的 stale-kernel 误报 |
-| gpuFuzzTest 矩阵支持  | 通过 `maxColumnsPerSite` 可选支持（默认 1；3/4 用于 mat3/mat4）            | 不支持（仅 1–4 分量，通过 `padExpected`）             | 规避 WebGL2 缓冲预算；保持 API 简洁                         |
-| rawComputeTest 上下文 | `{ assert, renderer }`（包含 QUnit 断言对象）                              | `{ renderer }`（调用者自行使用 Vitest 断言）          | 框架无关；调用者完全控制断言风格                            |
+| 维度                  | 上游                                                                                        | 本库选择                                              | 理由                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| gpuFuzzTest 形态      | `(name, count, buildFn, options)` 位置参数                                                  | `(name, spec)` 对象                                   | 自文档化；CPU 参考值是本库核心目的                                                                                                                                                                      |
+| fuzz 输入生成         | GPU 端基于 `instanceIndex`（buildFn 直接接收实例索引，由用户自行派生输入）                  | CPU 确定性函数 → storage 缓冲                         | 支持任意分布；与 CPU expected 函数模型匹配                                                                                                                                                              |
+| 每实例多断言          | site 预算制（`maxSitesPerInstance`）                                                        | 单一 `test` 表达式                                    | 规避 WebGL2 transform-feedback 缓冲预算问题                                                                                                                                                             |
+| message 参数          | 有                                                                                          | 有                                                    | 已实现并有测试与文档覆盖                                                                                                                                                                                |
+| 后端配置              | 仅单次调用 `backends` 选项                                                                  | 仅单次调用 `backends` 选项                            | 与上游一致。套件级默认可用一行用户自写的 `gpuTest` 包装函数表达；我们不内置它，因为包装函数足够简单，且用户可能想自定义来源（如从 `process.env` 读取）                                                  |
+| 渲染器生命周期        | 共享缓存，无自动清理                                                                        | 共享缓存 + 主入口自动清理（`afterAll`）               | 减少样板代码；pure 入口保留手动控制选项                                                                                                                                                                 |
+| Canary 值生成         | 每次 test × backend 随机生成（`randomCanaryValue()`）                                       | 每次 test × backend 随机生成（`randomCanaryValue()`） | 已采用上游策略，防止 WebGL2 fallback 上的 stale-kernel 误报                                                                                                                                             |
+| gpuFuzzTest 矩阵支持  | 通过 `maxColumnsPerSite` 可选支持（默认 1；3/4 用于 mat3/mat4）                             | 不支持                                                | 矩阵值输出不是 fuzz 的强用例——矩阵公式是多项式的，手工挑几个输入就能覆盖大样本会覆盖的范围。按行拆分成 `vec2`/`vec3` 的 fuzz 调用能表达同样的覆盖，同时失败信息更细粒度。仅在具体用户需求出现时重新评估 |
+| rawComputeTest 上下文 | `{ assert, renderer }`（包含 QUnit 断言对象）                                               | `{ renderer }`（调用者自行使用 Vitest 断言）          | 框架无关；调用者完全控制断言风格                                                                                                                                                                        |
+| 缓冲读回辅助函数      | raw utils 中仅 `readUintBuffer` / `readIntBuffer`；float 由断言模块的内部 `readBuffer` 处理 | raw utils 中 `readUintBuffer` / `readIntBuffer`       | 与上游一致 — 两个模块都只暴露 atomic/subgroup 测试所需的整数读回。Float 断言属于 `gpuTest` 的职责                                                                                                       |
 
 **总体策略**：自主维护实现、吸收上游设计思想（canary 检测、裸
 instanceIndex 寻址、AssertWriteNode 式类型解析），不依赖深度耦合 QUnit
 的原型代码。持续监控 `test/unit/addons/tsl/gpu-test-utils.js` 和
 `test/unit/addons/tsl/gpu-raw-test-utils.js` 的提交，待上游毕业成正式
 API 后再评估切换或提供兼容层。（实测：上游原型至今演化甚微。）
+
+## API 表面积最小化
+
+- **原则**：仅当用户无法用一两行自己的代码实现某功能，且没有现成
+  API 覆盖同一用例时，才添加公共 API。
+- **在 0.0.x 期间的应用**（三个 API 在发布前引入并移除）：
+  - `createGpuTest({ backends })` —— 基于闭包的套件级后端默认配置。
+    被一行用户自写包装函数取代；该工厂相比 `gpuTest(name, fn, { backends })`
+    没有增加任何能力，也不给用户自定义默认值（如从 `process.env`
+    读取）的空间。
+  - `readFloatBuffer` —— 针对 float 存储缓冲的公共回读辅助函数。
+    Float 值通过 `gpuTest` / `gpuFuzzTest` 断言，由它们处理容差与
+    诊断；暴露原始 float 回读会诱导用户绕过断言层。
+  - `canaryCheck()` —— "此后端能否执行 compute kernel" 的公共探针。
+    内部 canary 已在 `gpuTest` / `gpuFuzzTest` 中覆盖同一失败模式；
+    独立探针只是重复机制，未增加面向用户的能力。
+- **理由**：这三个 API 均在开发期间引入，在追问"用户能用几行实现吗？"
+  后移除——三者的答案都是"能"。保留它们会扩大公共表面而不增加能力。
+- **重新评估**：如果未来的用例确实无法用几行用户代码表达，届时再
+  添加该 API，并给出针对该用例的具体理由。
+
+## 本地命名约定
+
+- `*Buffer` — `StorageInstancedBufferAttribute` 实例（CPU 侧描述符）
+- `*Storage` / `*StorageNode` — TSL `storage()` 节点（GPU 侧 shader 变量）
+
+基于角色的命名优于基于类型的命名；与上游
+`gpu-test-utils.js` 中 `readUintBuffer(renderer, buffer)` 对同一类型使用
+`buffer` 的约定一致。当作用域内只有一个 buffer 时，使用无前缀的 `buffer`
+也是允许的。
 
 ## 平台发现
 
@@ -125,8 +156,7 @@ API 后再评估切换或提供兼容层。（实测：上游原型至今演化�
 - 套件默认跑双后端：`['webgpu', 'webgl']`（后者是 `forceWebGL: true` 的
   `WebGPURenderer`）。
 - 不可用后端软跳过（console.warn）；仅当所有请求的后端都不可用时才失败。
-- `configureGPU({ backends })` 设置库级默认；单次调用的 `backends` 选项
-  优先。
+- 后端选择为单次调用方式；本库不提供套件级默认 API（用户可按需写一行包装函数）。
 - 后端内失败在错误信息末尾追加 `[backend: xxx]` 标签（只追加不替换，避
   免破坏基于正则的断言匹配）。
 
@@ -151,9 +181,11 @@ API 后再评估切换或提供兼容层。（实测：上游原型至今演化�
 ## 测试分类
 
 - 纯数学/表达式测试（`test/math.test.ts`）
+- Fuzz 测试（`test/fuzz.test.ts`）
 - 多后端与探测测试（`test/backend.test.ts`）
-- canary 回归测试（`test/canary.test.ts`）
+- Canary 机制（`test/canary.test.ts` — 内部 canary 回归测试）
 - 底层计算与整数回读测试（`test/raw-compute.test.ts`）
+- 容差语义单元测试（`test/tolerance.test.ts`）
 
 ### three 内部 API 的类型安全治理
 
@@ -167,7 +199,7 @@ API 后再评估切换或提供兼容层。（实测：上游原型至今演化�
 
 - `three` 与 `vitest` / `@vitest/*` 一律 external，绝不内联（早期入口引
   入 vitest 曾导致 vp pack 自动内联 vitest 内部包，已修复）。
-- `three >=0.185.0` 与 `vitest >=4.0.0` 声明为 peerDependencies；本库运行
+- `three >=0.184.0` 与 `vitest >=4.0.0` 声明为 peerDependencies；本库运行
   时直接 import vitest，要求项目直接依赖它。
 - 已禁用 `pack.exports` 自动生成：tsdown 的实验性 exports 元数据会重写
   package.json 的 `exports` 映射且丢失 `"types"` 条件，导致 TypeScript 消

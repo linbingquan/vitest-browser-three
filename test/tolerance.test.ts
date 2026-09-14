@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { closeRelCompare } from "../src/assert/compare.ts";
+import { closeRelCompare, closeAbsCompare } from "../src/assert/compare.ts";
 
 describe("closeRelCompare", () => {
   it("passes when actual equals expected", () => {
@@ -15,7 +15,7 @@ describe("closeRelCompare", () => {
     expect(closeRelCompare(0.000001001, 0.000001, 1e-6)).toBe(false);
   });
 
-  it("uses 1e-12 floor to avoid division by zero / over-sensitivity", () => {
+  it("uses 1e-12 floor to avoid division by zero and over-sensitivity", () => {
     // Both values near zero: allowed error is based on the 1e-12 floor, so
     // tiny differences between them pass.
     expect(closeRelCompare(1e-15, 1e-15, 1e-6)).toBe(true);
@@ -39,5 +39,35 @@ describe("closeRelCompare", () => {
   it("tolerance = 0 behaves as exact equality", () => {
     expect(closeRelCompare(1.0, 1.0, 0)).toBe(true);
     expect(closeRelCompare(1.000001, 1.0, 0)).toBe(false);
+  });
+});
+
+describe("closeAbsCompare", () => {
+  it("passes when |actual - expected| <= tolerance", () => {
+    expect(closeAbsCompare(1.0, 1.0, 1e-6)).toBe(true);
+    expect(closeAbsCompare(1.0 + 1e-7, 1.0, 1e-6)).toBe(true);
+    expect(closeAbsCompare(1.0, 1.0 + 1e-6, 1e-6)).toBe(true);
+  });
+
+  it("fails when the difference exceeds tolerance", () => {
+    expect(closeAbsCompare(1.0 + 2e-6, 1.0, 1e-6)).toBe(false);
+    expect(closeAbsCompare(1.0, 1.0 - 2e-6, 1e-6)).toBe(false);
+  });
+
+  it("tolerance = 0 behaves as exact equality", () => {
+    expect(closeAbsCompare(1.0, 1.0, 0)).toBe(true);
+    expect(closeAbsCompare(1.000001, 1.0, 0)).toBe(false);
+  });
+
+  it("works with negative values", () => {
+    expect(closeAbsCompare(-1.0, -1.0, 1e-6)).toBe(true);
+    expect(closeAbsCompare(-1.0000001, -1.0, 1e-6)).toBe(true);
+    expect(closeAbsCompare(-1.001, -1.0, 1e-6)).toBe(false);
+  });
+
+  it("handles values near zero", () => {
+    expect(closeAbsCompare(0, 0, 1e-6)).toBe(true);
+    expect(closeAbsCompare(1e-7, 0, 1e-6)).toBe(true);
+    expect(closeAbsCompare(1e-5, 0, 1e-6)).toBe(false);
   });
 });

@@ -175,3 +175,18 @@ describe.skipIf(!webgpuAvailable)("rawComputeTest API validation", () => {
     });
   });
 });
+
+// Symmetric test: when WebGPU is unavailable, rawComputeTest should soft-skip
+// (no throw, callback not executed). This only runs in environments without
+// WebGPU, but protects against regressions when users run the suite on
+// headless or older systems.
+describe.skipIf(webgpuAvailable)("rawComputeTest when WebGPU is unavailable", () => {
+  it("soft-skips without throwing", async () => {
+    let callbackRan = false;
+    await rawComputeTest("unavailable-webgpu", { backend: "webgpu" }, () => {
+      callbackRan = true;
+    });
+    // Soft-skip means: no throw, callback not executed
+    expect(callbackRan).toBe(false);
+  });
+});

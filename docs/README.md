@@ -1,7 +1,8 @@
 # Documentation
 
 - [`guide/`](./guide/README.md) — User guide, API reference, and examples.
-  Published to npm as `docs/guide/` for package consumers and AI agents.
+  **Start here.** Published to npm as `docs/guide/` for package consumers
+  and AI agents.
 - [`DECISIONS.md`](./DECISIONS.md) — Design decisions & platform findings
   (English, authoritative). Internal maintainer documentation; not published
   to npm.

@@ -19,8 +19,9 @@ The `pure` entry gives you the same building blocks, but without the
 automatic `afterAll` cleanup — you control when renderers are disposed.
 
 > **Note**: The `pure` entry does not register automatic `afterAll` cleanup
-> hooks, but functions like `configureGPU` still mutate library-wide state
-> when called. Use them intentionally, typically inside setup hooks.
+> hooks. Backend defaults are set via per-call `backends` options; a
+> file-local wrapper function provides suite-level defaults without
+> shared state.
 
 ## Import
 
@@ -29,7 +30,6 @@ import {
   gpuTest,
   gpuFuzzTest,
   rawComputeTest,
-  configureGPU,
   disposeRenderer,
   isBackendAvailable,
   readUintBuffer,
@@ -39,23 +39,34 @@ import {
 
 ## Manual Backend Configuration & Cleanup
 
-Since `pure` does not perform any automatic setup, you must configure backends
-and dispose renderers yourself. A typical Vitest setup file:
+Since `pure` does not perform any automatic setup, you must configure
+backends and dispose renderers yourself. Backend selection is per-call; a
+typical Vitest setup file looks like:
 
 ```ts
 // tests/setup.ts
-import { beforeAll, afterEach } from "vitest";
-import { configureGPU, disposeRenderer } from "vitest-browser-three/pure";
+import { afterAll } from "vitest";
+import { gpuTest, disposeRenderer } from "vitest-browser-three/pure";
 
-beforeAll(() => {
-  // Force WebGPU only (fail if unavailable, or use soft-skip later)
-  configureGPU({ backends: ["webgpu"] });
-});
-
-afterEach(async () => {
-  // Dispose renderer(s) to free GPU memory after every test
+afterAll(async () => {
+  // Dispose renderer(s) to free GPU memory
   await disposeRenderer();
 });
+```
+
+Tests pass `backends` per call:
+
+```ts
+await gpuTest("webgpu-only", ({ eq }) => eq(float(1), float(1)), {
+  backends: ["webgpu"],
+});
+```
+
+If you want a file-local default, define a one-line wrapper:
+
+```ts
+const webgpuTest = (name, fn, opts = {}) =>
+  gpuTest(name, fn, { ...opts, backends: opts.backends ?? ["webgpu"] });
 ```
 
 ## Usage Examples
@@ -194,10 +205,12 @@ import type {
 
 ## Best Practices
 
-- **Always configure and dispose manually.** Use `beforeAll` / `afterEach`
-  hooks or a setup file to avoid GPU memory leaks.
+- **Always dispose manually.** Use an `afterAll` hook (or a setup file)
+  to dispose the renderer once per test file. Use `afterEach` instead
+  if you want each test to start with a fresh renderer (slower but more
+  isolated).
 - **Use `isBackendAvailable`** to conditionally skip tests instead of relying
-  on `configureGPU` to soft-skip at runtime.
+  on unavailable backends to soft-skip at runtime.
 - **Prefer `gpuTest` for most assertions** — it batches work efficiently.
   Reserve `rawComputeTest` for cases that require direct control.
 - **Be mindful of renderer reuse.** The renderer is cached per backend; if you

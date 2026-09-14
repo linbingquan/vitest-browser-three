@@ -13,19 +13,20 @@
 Reference upstream: three.js prototype GPU test utilities (QUnit-based), currently at:
 
 - [`gpu-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-test-utils.js) — `gpuTest` / `gpuFuzzTest`
-- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-raw-test-utils.js) — `rawComputeTest`
+- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-raw-test-utils.js) — `rawComputeTest` / `readUintBuffer` / `readIntBuffer`
 
-| Aspect                           | Upstream                                                                                            | Our choice                                                               | Rationale                                                                                |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| gpuFuzzTest shape                | `(name, count, buildFn, options)` positional                                                        | `(name, spec)` object                                                    | Self-documenting; CPU reference values are central to our purpose                        |
-| Fuzz input generation            | GPU-side from `instanceIndex` (buildFn receives the instance index; inputs are derived by the user) | CPU deterministic function → storage buffer                              | Supports arbitrary distributions; matches CPU expected function model                    |
-| Per-instance multiple assertions | site budget (`maxSitesPerInstance`)                                                                 | single `test` expression                                                 | Avoids WebGL2 transform-feedback buffer budget issues                                    |
-| message parameter                | yes                                                                                                 | yes                                                                      | Implemented, tested, and documented                                                      |
-| Backend configuration            | Per-call `backends` option only                                                                     | `configureGPU({ backends })` for library-wide defaults + per-call option | More convenient for suites with a fixed backend policy                                   |
-| Renderer lifecycle               | Shared cache, no automatic cleanup                                                                  | Shared cache + auto-dispose via `afterAll` in main entry                 | Reduces boilerplate; pure entry remains opt-in for manual control                        |
-| Canary value generation          | Random per test × backend (`randomCanaryValue()`)                                                   | Random per test × backend (`randomCanaryValue()`)                        | Adopted upstream strategy to prevent stale-kernel false positives on the WebGL2 fallback |
-| gpuFuzzTest matrix support       | Opt-in via `maxColumnsPerSite` (default 1; 3/4 for mat3/mat4)                                       | Not supported (only 1–4 components via `padExpected`)                    | Avoid WebGL2 buffer budget; keep API simple                                              |
-| rawComputeTest context           | `{ assert, renderer }` (includes QUnit assert object)                                               | `{ renderer }` (caller uses Vitest's `expect`)                           | Framework-agnostic; caller controls assertion style                                      |
+| Aspect                           | Upstream                                                                                                           | Our choice                                               | Rationale                                                                                                                                                                                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| gpuFuzzTest shape                | `(name, count, buildFn, options)` positional                                                                       | `(name, spec)` object                                    | Self-documenting; CPU reference values are central to our purpose                                                                                                                                                                                                                      |
+| Fuzz input generation            | GPU-side from `instanceIndex` (buildFn receives the instance index; inputs are derived by the user)                | CPU deterministic function → storage buffer              | Supports arbitrary distributions; matches CPU expected function model                                                                                                                                                                                                                  |
+| Per-instance multiple assertions | site budget (`maxSitesPerInstance`)                                                                                | single `test` expression                                 | Avoids WebGL2 transform-feedback buffer budget issues                                                                                                                                                                                                                                  |
+| message parameter                | yes                                                                                                                | yes                                                      | Implemented, tested, and documented                                                                                                                                                                                                                                                    |
+| Backend configuration            | Per-call `backends` option only                                                                                    | Per-call `backends` option only                          | Aligned with upstream. A suite-level default is expressible as a one-line user-written wrapper around `gpuTest`; we do not ship one because the wrapper is trivial and users may want to define their own (e.g. from `process.env`).                                                   |
+| Renderer lifecycle               | Shared cache, no automatic cleanup                                                                                 | Shared cache + auto-dispose via `afterAll` in main entry | Reduces boilerplate; pure entry remains opt-in for manual control                                                                                                                                                                                                                      |
+| Canary value generation          | Random per test × backend (`randomCanaryValue()`)                                                                  | Random per test × backend (`randomCanaryValue()`)        | Adopted upstream strategy to prevent stale-kernel false positives on the WebGL2 fallback                                                                                                                                                                                               |
+| gpuFuzzTest matrix support       | Opt-in via `maxColumnsPerSite` (default 1; 3/4 for mat3/mat4)                                                      | Not supported                                            | Matrix-valued outputs are not a strong fuzz use case — matrix formulas are polynomial, so a few hand-picked inputs cover what a large sample would. Per-row `vec2`/`vec3` fuzz calls express the same coverage with finer-grained failure reporting. Revisit on specific user request. |
+| rawComputeTest context           | `{ assert, renderer }` (includes QUnit assert object)                                                              | `{ renderer }` (caller uses Vitest's `expect`)           | Framework-agnostic; caller controls assertion style                                                                                                                                                                                                                                    |
+| Buffer readback helpers          | `readUintBuffer` / `readIntBuffer` in raw utils; float handled by an internal `readBuffer` in the assertion module | `readUintBuffer` / `readIntBuffer` in raw utils          | Aligned with upstream — both modules expose only the integer readback needed by atomic/subgroup tests. Float assertions belong to `gpuTest`.                                                                                                                                           |
 
 **Overall strategy**: maintain our own implementation, absorb upstream design
 ideas (canary detection, bare-instanceIndex addressing, AssertWriteNode-style
@@ -35,6 +36,44 @@ We monitor commits touching `test/unit/addons/tsl/gpu-test-utils.js` and
 or providing a compatibility layer once the upstream graduates into an
 official API. (Empirically, the upstream prototype has had minimal
 evolution so far.)
+
+## API surface minimalism
+
+- **Principle**: A public API is added only when the functionality it
+  exposes cannot be achieved by the user in one or two lines of their
+  own code, and when no existing API covers the same use case.
+- **Applied during 0.0.x** (three APIs introduced then removed before
+  release):
+  - `createGpuTest({ backends })` — a closure-based suite-level default
+    for backend selection. Replaced by a one-line user-written wrapper;
+    the factory added no capability over `gpuTest(name, fn, { backends })`,
+    and gave users no room to define their own defaults (e.g. from
+    `process.env`).
+  - `readFloatBuffer` — a public readback helper for float storage
+    buffers. Float values are asserted through `gpuTest` / `gpuFuzzTest`,
+    which handle tolerance and diagnostics; exposing raw float readback
+    would invite users to bypass the assertion layer.
+  - `canaryCheck()` — a public probe for "can this backend execute a
+    compute kernel". The internal canary already covers the same failure
+    mode within `gpuTest` / `gpuFuzzTest`; a standalone probe duplicated
+    the mechanism without adding a user-facing capability.
+- **Rationale**: All three were introduced during development and removed
+  after asking "can the user do this in a few lines?" — the answer was
+  yes for all three. Keeping them would have enlarged the public surface
+  without adding capability.
+- **Revisit**: If a future use case genuinely cannot be expressed in a
+  few lines of user code, add the API then, with a rationale specific to
+  that case.
+
+## Local naming conventions
+
+- `*Buffer` — `StorageInstancedBufferAttribute` instances (CPU-side descriptors)
+- `*Storage` / `*StorageNode` — TSL `storage()` nodes (GPU-side shader variables)
+
+Role-based naming over type-based naming; matches upstream
+`gpu-test-utils.js` where `readUintBuffer(renderer, buffer)` uses
+`buffer` for the same type. Unsuffixed `buffer` is acceptable when only
+one buffer is in scope.
 
 ## Platform findings
 
@@ -149,8 +188,8 @@ must be refactored into explicit parameters.
   `WebGPURenderer` with `forceWebGL: true`).
 - Unavailable backends are soft-skipped with a `console.warn`; the test only
   fails when no requested backend is available.
-- `configureGPU({ backends })` sets library-wide defaults; per-call `backends`
-  options take precedence.
+- Backend selection is per-call only; the library does not provide a
+  suite-level default API (users may write a one-line wrapper if desired).
 - Backend-scoped failures append a `[backend: xxx]` tag to error messages
   (append-only, so message-based regex assertions keep matching).
 
@@ -178,9 +217,11 @@ must be refactored into explicit parameters.
 ## Test classification
 
 - Pure math/expression tests (`test/math.test.ts`)
+- Fuzz testing (`test/fuzz.test.ts`)
 - Multi-backend & probing tests (`test/backend.test.ts`)
-- Canary regression (`test/canary.test.ts`)
+- Canary mechanism (`test/canary.test.ts` — internal canary regression test)
 - Raw compute & integer readback tests (`test/raw-compute.test.ts`)
+- Tolerance semantics unit tests (`test/tolerance.test.ts`)
 
 ### Type-safety governance for three internals
 
@@ -196,7 +237,7 @@ must be refactored into explicit parameters.
 - `three` and `vitest` / `@vitest/*` are always external and never inlined
   (an early entry importing vitest once caused vp pack to auto-inline vitest
   internals; fixed).
-- `three >=0.185.0` and `vitest >=4.0.0` are declared as peerDependencies;
+- `three >=0.184.0` and `vitest >=4.0.0` are declared as peerDependencies;
   the library imports vitest at runtime, so consumers must have vitest
   installed directly.
 - `pack.exports` auto-generation is disabled: tsdown's experimental exports

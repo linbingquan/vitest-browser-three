@@ -1,5 +1,26 @@
 # Troubleshooting
 
+> **Scope**: Diagnosing and fixing **failing** tests. For writing robust tests in the first place, see [best-practices.md](./best-practices.md).
+
+## Checking Backend Availability
+
+The library [soft-skips](./configuration.md#backend-selection) backends that fail to initialize, so a "green" test suite does not guarantee the GPU pipeline actually executed. Use `isBackendAvailable()` to check whether a backend can initialize:
+
+```ts
+import { beforeAll } from "vitest";
+import { isBackendAvailable } from "vitest-browser-three";
+
+beforeAll(async () => {
+  const webgpu = await isBackendAvailable("webgpu");
+  const webgl = await isBackendAvailable("webgl");
+  if (!webgpu && !webgl) {
+    throw new Error("No GPU backend is available in this environment");
+  }
+});
+```
+
+**No separate pre-flight probe is needed**: `gpuTest` / `gpuFuzzTest` have an internal canary that detects shader build failures automatically. If a shader fails to build, the test will throw a clear error.
+
 ## WebGPU Not Available
 
 ### Symptom

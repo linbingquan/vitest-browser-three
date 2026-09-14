@@ -18,7 +18,7 @@ interface FuzzSpec {
   expected: (x: number, instance: number) => number | number[]; // CPU reference value
   tolerance?: number; // Tolerance (default: 1e-6)
   absolute?: boolean; // Use absolute tolerance instead of relative (default: false)
-  backends?: BackendName[]; // Backends to run this suite against. Defaults to configureGPU's setting, or ['webgpu', 'webgl']. Unavailable backends are soft-skipped.
+  backends?: readonly BackendName[]; // Backends to run against. Defaults to DEFAULT_BACKENDS (['webgpu', 'webgl']). Unavailable backends are soft-skipped.
 }
 ```
 

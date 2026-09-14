@@ -4,7 +4,7 @@
 
 Tests run against both backends by default: `'webgpu'` and `'webgl'` (WebGPURenderer with `forceWebGL: true`).
 
-### Per-Suite Selection
+### Per-Call Selection
 
 ```ts
 import { it } from "vitest";
@@ -26,22 +26,47 @@ it("webgpu only", async () => {
 });
 ```
 
-### Library-Wide Default
+### Suite-Level Defaults
+
+The library does not provide a suite-level default API. Backend selection
+is per-call. If you want a suite-wide default, define a one-line wrapper
+in your own test file or setup module:
 
 ```ts
-import { configureGPU, getDefaultBackends, resetDefaultBackends } from "vitest-browser-three";
+import { gpuTest, gpuFuzzTest } from "vitest-browser-three";
 
-// Set default for all subsequent tests
-configureGPU({ backends: ["webgpu"] });
+const withBackends = (backends) => ({
+  gpuTest: (name, fn, opts = {}) =>
+    gpuTest(name, fn, { ...opts, backends: opts.backends ?? backends }),
+  gpuFuzzTest: (name, spec) => gpuFuzzTest(name, { ...spec, backends: spec.backends ?? backends }),
+});
 
-// Get the current default backends (initially ['webgpu', 'webgl'])
-const current = getDefaultBackends();
-
-// Reset to the original defaults
-resetDefaultBackends();
+const { gpuTest: webgpuTest } = withBackends(["webgpu"]);
 ```
 
-> **Note**: `configureGPU` mutates global state. Use per-call `backends` options when running test files in parallel.
+Or a single-test wrapper if you only need `gpuTest`:
+
+```ts
+const webgpuTest = (name, fn, opts = {}) =>
+  gpuTest(name, fn, { ...opts, backends: opts.backends ?? ["webgpu"] });
+```
+
+**Why no library-provided factory?** A wrapper this small is better kept
+in user code where it can read from environment variables, adapt per
+`describe` block, or compose with other defaults — none of which a
+fixed factory can do. See `docs/DECISIONS.md` for the design rationale.
+
+Per-call `backends` always wins over any wrapper default:
+
+```ts
+await webgpuTest("override", ({ eq }) => eq(float(1), float(1)), {
+  backends: ["webgl"], // this one runs on WebGL despite the wrapper default
+});
+```
+
+`DEFAULT_BACKENDS` (a frozen readonly constant, `['webgpu', 'webgl']`)
+is what `gpuTest` / `gpuFuzzTest` fall back to when no `backends` option
+is provided at any level.
 
 ## Environment Probing
 

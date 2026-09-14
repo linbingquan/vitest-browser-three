@@ -62,7 +62,7 @@ export async function isBackendAvailable(backend: BackendName): Promise<boolean>
  * @returns The list of available backends (non-empty)
  */
 export async function resolveAvailableBackends(
-  requested: BackendName[],
+  requested: readonly BackendName[],
   context: string,
 ): Promise<BackendName[]> {
   const available: BackendName[] = [];
@@ -87,9 +87,9 @@ export async function disposeRenderer(backend?: BackendName): Promise<void> {
     if (entry.promise) {
       try {
         const renderer = await entry.promise;
-        renderer.dispose();
+        await renderer.dispose();
       } catch {
-        // init failed; nothing to dispose
+        // init or dispose failed; cleanup is best-effort
       }
       delete entry.promise;
       entry.failed = false;

@@ -27,7 +27,13 @@ export interface NodeWithSwizzles {
   w: Node;
 }
 
-/** Minimal backend interface required by storage-buffer readback. */
+/**
+ * Minimal backend interface required by storage-buffer readback.
+ *
+ * Parameter names mirror three.js source (not our internal *Buffer
+ * convention) so this interface can be replaced by upstream types
+ * without code changes.
+ */
 export interface BackendLike {
   getArrayBufferAsync(attribute: StorageInstancedBufferAttribute): Promise<ArrayBuffer>;
 }
