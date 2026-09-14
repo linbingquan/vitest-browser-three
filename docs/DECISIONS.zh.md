@@ -32,6 +32,26 @@ instanceIndex 寻址、AssertWriteNode 式类型解析），不依赖深度耦�
 `test/unit/addons/tsl/gpu-raw-test-utils.js` 的提交，待上游毕业成正式
 API 后再评估切换或提供兼容层。（实测：上游原型至今演化甚微。）
 
+## API 表面积最小化
+
+- **原则**：仅当用户无法用一两行自己的代码实现某功能，且没有现成
+  API 覆盖同一用例时，才添加公共 API。
+- **在 0.0.x 期间的应用**（三个 API 在发布前引入并移除）：
+  - `createGpuTest({ backends })` —— 基于闭包的套件级后端默认配置。
+    被一行用户自写包装函数取代；该工厂相比 `gpuTest(name, fn, { backends })`
+    没有增加任何能力，也不给用户自定义默认值（如从 `process.env`
+    读取）的空间。
+  - `readFloatBuffer` —— 针对 float 存储缓冲的公共回读辅助函数。
+    Float 值通过 `gpuTest` / `gpuFuzzTest` 断言，由它们处理容差与
+    诊断；暴露原始 float 回读会诱导用户绕过断言层。
+  - `canaryCheck()` —— "此后端能否执行 compute kernel" 的公共探针。
+    内部 canary 已在 `gpuTest` / `gpuFuzzTest` 中覆盖同一失败模式；
+    独立探针只是重复机制，未增加面向用户的能力。
+- **理由**：这三个 API 均在开发期间引入，在追问"用户能用几行实现吗？"
+  后移除——三者的答案都是"能"。保留它们会扩大公共表面而不增加能力。
+- **重新评估**：如果未来的用例确实无法用几行用户代码表达，届时再
+  添加该 API，并给出针对该用例的具体理由。
+
 ## 本地命名约定
 
 - `*Buffer` — `StorageInstancedBufferAttribute` 实例（CPU 侧描述符）

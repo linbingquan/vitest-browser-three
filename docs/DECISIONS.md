@@ -37,6 +37,34 @@ or providing a compatibility layer once the upstream graduates into an
 official API. (Empirically, the upstream prototype has had minimal
 evolution so far.)
 
+## API surface minimalism
+
+- **Principle**: A public API is added only when the functionality it
+  exposes cannot be achieved by the user in one or two lines of their
+  own code, and when no existing API covers the same use case.
+- **Applied during 0.0.x** (three APIs introduced then removed before
+  release):
+  - `createGpuTest({ backends })` — a closure-based suite-level default
+    for backend selection. Replaced by a one-line user-written wrapper;
+    the factory added no capability over `gpuTest(name, fn, { backends })`,
+    and gave users no room to define their own defaults (e.g. from
+    `process.env`).
+  - `readFloatBuffer` — a public readback helper for float storage
+    buffers. Float values are asserted through `gpuTest` / `gpuFuzzTest`,
+    which handle tolerance and diagnostics; exposing raw float readback
+    would invite users to bypass the assertion layer.
+  - `canaryCheck()` — a public probe for "can this backend execute a
+    compute kernel". The internal canary already covers the same failure
+    mode within `gpuTest` / `gpuFuzzTest`; a standalone probe duplicated
+    the mechanism without adding a user-facing capability.
+- **Rationale**: All three were introduced during development and removed
+  after asking "can the user do this in a few lines?" — the answer was
+  yes for all three. Keeping them would have enlarged the public surface
+  without adding capability.
+- **Revisit**: If a future use case genuinely cannot be expressed in a
+  few lines of user code, add the API then, with a rationale specific to
+  that case.
+
 ## Local naming conventions
 
 - `*Buffer` — `StorageInstancedBufferAttribute` instances (CPU-side descriptors)
