@@ -9,7 +9,7 @@ import { Fn, If, Stack, instanceIndex, storage, vec4 } from "three/tsl";
 import { getRenderer, type BackendName, resolveAvailableBackends } from "../context.ts";
 import { readStorage } from "../readback.ts";
 import { randomCanaryValue, MAX_COLUMNS } from "./constants.ts";
-import { getDefaultBackends } from "../config.ts";
+import { DEFAULT_BACKENDS } from "../config.ts";
 import type { AssertionKind } from "./compare.ts";
 import { compareComponents, describeFailure } from "./compare.ts";
 import { cpuToNode, isNode } from "./convert.ts";
@@ -47,11 +47,11 @@ export interface GPURunOptions {
    */
   maxAssertions?: number;
   /**
-   * Backends to run this suite against. Defaults to configureGPU's setting,
-   * or ['webgpu', 'webgl']. Unavailable backends are soft-skipped with a
+   * Backends to run this suite against. Defaults to the harness default,
+   * or `['webgpu', 'webgl']`. Unavailable backends are soft-skipped with a
    * warning; if none are available the test fails.
    */
-  backends?: BackendName[];
+  backends?: readonly BackendName[];
 }
 
 /** Implementation of gpuTest for a single backend; see gpuTest for contract. */
@@ -244,7 +244,7 @@ export async function gpuTest(
     );
   }
 
-  const requested = options.backends ?? getDefaultBackends();
+  const requested = options.backends ?? DEFAULT_BACKENDS;
   const available = await resolveAvailableBackends(requested, `gpuTest "${name}"`);
 
   for (const backend of available) {

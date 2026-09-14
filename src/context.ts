@@ -62,7 +62,7 @@ export async function isBackendAvailable(backend: BackendName): Promise<boolean>
  * @returns The list of available backends (non-empty)
  */
 export async function resolveAvailableBackends(
-  requested: BackendName[],
+  requested: readonly BackendName[],
   context: string,
 ): Promise<BackendName[]> {
   const available: BackendName[] = [];

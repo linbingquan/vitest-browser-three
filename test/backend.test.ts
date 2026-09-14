@@ -1,12 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { float, sin } from "three/tsl";
-import {
-  gpuTest,
-  gpuFuzzTest,
-  isBackendAvailable,
-  configureGPU,
-  getDefaultBackends,
-} from "../src/index.ts";
+import { gpuTest, gpuFuzzTest, isBackendAvailable, DEFAULT_BACKENDS } from "../src/index.ts";
 
 describe("multi-backend support", () => {
   it("probes at least one usable backend in this environment", async () => {
@@ -22,7 +16,7 @@ describe("multi-backend support", () => {
         eq(float(2).add(3), float(5));
         closeAbs(sin(float(Math.PI / 2)), float(1), 1e-3);
       },
-      { backends: ["webgpu", "webgl"], maxAssertions: 8 },
+      { backends: DEFAULT_BACKENDS, maxAssertions: 8 },
     );
   });
 
@@ -33,30 +27,15 @@ describe("multi-backend support", () => {
       test: (x) => sin(x),
       expected: (x) => Math.sin(x),
       tolerance: 1e-3,
-      backends: ["webgpu", "webgl"],
+      backends: DEFAULT_BACKENDS,
     });
   });
 
   it("throws when no requested backend is available", async () => {
     // Empty backends array is the only guaranteed-unavailable configuration
-    // (no valid backend name can make it past configureGPU validation).
-    // This tests the "no backends available" path, not the "invalid name" path.
+    // (no valid backend name can make it past validation).
     await expect(
       gpuTest("unavailable-backend", ({ eq }) => eq(float(1), float(1)), { backends: [] }),
     ).rejects.toThrow(/no requested GPU backends/);
-  });
-
-  it("configureGPU validates its options", () => {
-    expect(() => configureGPU({ backends: [] })).toThrow(/non-empty array/);
-  });
-
-  it("updates and restores the default backend list", () => {
-    const original = getDefaultBackends();
-    try {
-      configureGPU({ backends: ["webgl"] });
-      expect(getDefaultBackends()).toEqual(["webgl"]);
-    } finally {
-      configureGPU({ backends: original });
-    }
   });
 });

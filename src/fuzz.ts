@@ -3,7 +3,7 @@ import { StorageInstancedBufferAttribute } from "three/webgpu";
 import { Fn, If, instanceIndex, storage, float, vec4 } from "three/tsl";
 import { randomCanaryValue } from "./assert/constants.ts";
 import { getRenderer, resolveAvailableBackends, type BackendName } from "./context.ts";
-import { getDefaultBackends } from "./config.ts";
+import { DEFAULT_BACKENDS } from "./config.ts";
 import { readStorage } from "./readback.ts";
 import { DEFAULT_TOLERANCE } from "./assert/runner.ts";
 import { toVec4 } from "./assert/convert.ts";
@@ -38,10 +38,10 @@ export interface FuzzSpec {
    */
   absolute?: boolean;
   /**
-   * Backends to run this suite against. Defaults to configureGPU's setting,
-   * or ['webgpu', 'webgl']. Unavailable backends are soft-skipped.
+   * Backends to run this suite against. Defaults to the harness default,
+   * or `['webgpu', 'webgl']`. Unavailable backends are soft-skipped.
    */
-  backends?: BackendName[];
+  backends?: readonly BackendName[];
 }
 
 /** Pad a CPU-side reference value exactly like TSL's node.toVec4() would. */
@@ -188,7 +188,7 @@ async function runFuzzBackend(name: string, spec: FuzzSpec, backend: BackendName
  * ```
  */
 export async function gpuFuzzTest(name: string, spec: FuzzSpec): Promise<void> {
-  const requested = spec.backends ?? getDefaultBackends();
+  const requested = spec.backends ?? DEFAULT_BACKENDS;
   const available = await resolveAvailableBackends(requested, `gpuFuzzTest "${name}"`);
 
   for (const backend of available) {
