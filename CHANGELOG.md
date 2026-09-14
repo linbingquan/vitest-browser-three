@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-09-15
+
 ### Changed
 
 - **Breaking**: Removed `configureGPU()`, `getDefaultBackends()`, and
@@ -55,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - Clarified installation steps and added a compatibility note.
+
+Full Changelog: [v0.0.4...v0.0.5](https://github.com/linbingquan/vitest-browser-three/compare/v0.0.4...v0.0.5)
 
 ## [0.0.4] - 2026-09-09
 
@@ -141,6 +145,7 @@ Full Changelog: [v0.0.1...v0.0.2](https://github.com/linbingquan/vitest-browser-
 
 Full Changelog: [v0.0.1](https://github.com/linbingquan/vitest-browser-three/commits/v0.0.1)
 
+[0.0.5]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.1...v0.0.2
