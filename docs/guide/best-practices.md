@@ -172,13 +172,10 @@ it("matrices", async () => {
 
 ### Parallel Test Files
 
-`configureGPU` mutates global state. Vitest isolates test files across
-workers, but a single worker may run several files sequentially — and
-those files share module state. A `configureGPU` call in one file can
-therefore leak into the next file scheduled on the same worker.
-
-To avoid this cross-file coupling, prefer per-call `backends` options
-over `configureGPU`:
+Vitest runs test files in separate workers, but a single worker may run
+several files sequentially — and those files share module state. To
+avoid cross-file coupling, pass `backends` per call (or define a
+file-local wrapper, which is not shared with other files):
 
 ```ts
 import { it } from "vitest";
@@ -186,11 +183,17 @@ import { gpuTest } from "vitest-browser-three";
 import { float } from "three/tsl";
 
 it("parallel test", async () => {
-  // Per-call, worker-local
   await gpuTest("parallel test", ({ eq }) => eq(float(2).add(3), float(5)), {
     backends: ["webgpu"],
   });
 });
+```
+
+A file-local wrapper keeps the call sites clean without any shared state:
+
+```ts
+const webgpuTest = (name, fn, opts = {}) =>
+  gpuTest(name, fn, { ...opts, backends: opts.backends ?? ["webgpu"] });
 ```
 
 ### Cleanup

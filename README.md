@@ -72,11 +72,10 @@ renderers — you are in full control of backend selection, resource lifecycle,
 and test setup.
 
 ```ts
-import { it, beforeAll, afterEach } from "vitest";
-import { gpuTest, configureGPU, disposeRenderer } from "vitest-browser-three/pure";
+import { it, afterEach } from "vitest";
+import { gpuTest, disposeRenderer } from "vitest-browser-three/pure";
 import { float } from "three/tsl";
 
-beforeAll(() => configureGPU({ backends: ["webgpu"] }));
 afterEach(async () => {
   await disposeRenderer();
 });

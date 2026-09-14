@@ -33,7 +33,7 @@ Releases are performed manually by maintainers:
 
    ```bash
    vp run build
-   npm publish --access public
+   pnpm publish --access public
    ```
 
 3. Create a git tag and push it:
