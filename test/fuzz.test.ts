@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
+import type { Node } from "three/webgpu";
 import { cos, sin, vec2 } from "three/tsl";
-import { gpuFuzzTest } from "../src/index.ts";
+import { gpuFuzzTest, type FuzzSpec } from "../src/index.ts";
 import { DEFAULT_BACKENDS } from "../src/config.ts";
 
 describe("gpuFuzzTest", () => {
@@ -10,9 +11,8 @@ describe("gpuFuzzTest", () => {
       input: (i) => (i / 128) * Math.PI * 2,
       test: (x) => sin(x),
       expected: (x) => Math.sin(x),
-      tolerance: 1e-3,
+      tolerance: { kind: "absolute", value: 1e-3 }, // sin(π) differs between f32 (GPU) and f64 (CPU) precision
       backends: DEFAULT_BACKENDS,
-      absolute: true, // sin(π) differs between f32 (GPU) and f64 (CPU) precision
     });
   });
 
@@ -84,5 +84,59 @@ describe("gpuFuzzTest", () => {
         backends: DEFAULT_BACKENDS,
       }),
     ).rejects.toThrow(/instance 5 \(input 5\.0\)/);
+  });
+});
+
+describe("tolerance resolution", () => {
+  const baseSpec = {
+    instances: 4,
+    input: (i: number) => i,
+    test: (x: Node<"float">) => x,
+    expected: () => 1,
+  };
+
+  it("bare number selects relative comparison and reports the kind", async () => {
+    await expect(
+      gpuFuzzTest("rel", {
+        ...baseSpec,
+        expected: () => 999, // always wrong -> forces a failure
+        tolerance: 1e-3,
+      }),
+    ).rejects.toThrow(/tolerance relative 0\.001/);
+  });
+
+  it("absolute object selects absolute comparison and reports the kind", async () => {
+    await expect(
+      gpuFuzzTest("abs", {
+        ...baseSpec,
+        expected: () => 999, // always wrong -> forces a failure
+        tolerance: { kind: "absolute", value: 1e-6 },
+      }),
+    ).rejects.toThrow(/tolerance absolute 0\.000001/);
+  });
+
+  it("rejects non-finite or negative tolerance", async () => {
+    await expect(gpuFuzzTest("bad-number", { ...baseSpec, tolerance: NaN })).rejects.toThrow(
+      /finite non-negative/,
+    );
+    await expect(gpuFuzzTest("bad-negative", { ...baseSpec, tolerance: -1 })).rejects.toThrow(
+      /finite non-negative/,
+    );
+    await expect(
+      gpuFuzzTest("bad-object", {
+        ...baseSpec,
+        tolerance: { kind: "absolute", value: NaN },
+      }),
+    ).rejects.toThrow(/non-negative numeric/);
+  });
+
+  it("rejects an unknown tolerance kind", async () => {
+    // Cast simulates a plain-JS (or `as`-cast) caller bypassing the union type.
+    await expect(
+      gpuFuzzTest("bad-kind", {
+        ...baseSpec,
+        tolerance: { kind: "ulps", value: 1e-3 },
+      } as unknown as FuzzSpec),
+    ).rejects.toThrow(/'kind' must be "relative" or "absolute"/);
   });
 });

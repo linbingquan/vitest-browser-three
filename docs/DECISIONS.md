@@ -260,8 +260,8 @@ must be refactored into explicit parameters.
 - CPU constants can be passed directly to `closeAbs` / `closeRel`; they are
   converted internally via `cpuToNode()`.
 - `gpuFuzzTest` defaults to relative tolerance (same formula as `closeRel`).
-  It also accepts `absolute: true` to switch to absolute tolerance
-  (`|a - e| <= tolerance`).
+  `tolerance` accepts a bare number (relative) or `{ kind: "absolute", value }`
+  for absolute tolerance (`|a - e| <= value`).
 
   Motivation: relative tolerance fails near zero crossings for periodic
   functions. For example, `sin(f32(π))` returns a value very close to 0 on
@@ -270,3 +270,12 @@ must be refactored into explicit parameters.
   `tolerance * 1e-12` (due to `ZERO_FLOOR`), which is far smaller than the
   actual f32/f64 discrepancy, causing false failures. Absolute tolerance
   avoids this by comparing the raw difference against the tolerance value.
+
+  The public API expresses this choice as a `tolerance` union
+  (`number | { kind: "relative" | "absolute"; value: number }`) rather than
+  a boolean switch (`absolute: boolean`). A bare number is shorthand for
+  relative tolerance — the default and what nearly every call site needs,
+  with the shortest possible syntax. A boolean (`absolute: true`) would have
+  (a) a backwards default (`true` turning on the non-default mode), and
+  (b) opaque semantics buried in a flag; the union's `kind` is self-describing
+  and leaves room to add kinds like `ulps` without breaking existing calls.

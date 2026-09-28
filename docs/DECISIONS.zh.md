@@ -216,10 +216,18 @@ API 后再评估切换或提供兼容层。（实测：上游原型至今演化�
 - `closeAbs` 可用于显式绝对容差。
 - CPU 常量可直接传给 `closeAbs` / `closeRel`；内部经 `cpuToNode()` 转换。
 - `gpuFuzzTest` 默认使用相对容差（公式与 `closeRel` 相同）。
-  也接受 `absolute: true` 切换为绝对容差（`|a - e| <= tolerance`）。
+  `tolerance` 接受一个裸数值（相对）或 `{ kind: "absolute", value }`
+  以切换为绝对容差（`|a - e| <= value`）。
 
   动机：相对容差在周期性函数的零交叉点附近会失效。例如，`sin(f32(π))`
   在 GPU 上返回接近 0 的值，而 `Math.sin(f32(π))` 在 CPU 上用 f64 返回
   `-8.74e-8`。相对容差在零点附近的允许误差是 `tolerance * 1e-12`（由
   `ZERO_FLOOR` 决定），远小于 f32/f64 的实际差异，导致误报。绝对容差
   通过将原始差值与容差值比较来避免这个问题。
+
+  该公共 API 以 `tolerance` union（`number | { kind: "relative" | "absolute"; value: number }`）
+  这一形式来体现这一设计选择，而非布尔开关（`absolute: boolean`）。裸数值是相对容差的缩写——
+  相对容差是默认模式，也是几乎每个调用点都需要的，而裸数值的写法最短。布尔开关（`absolute: true`）会有
+  (a) 一个反向的默认值（`true` 开启非默认模式），以及
+  (b) 藏在标志里、含义不透明的语义；而该 union 的 `kind` 自文档化，
+  并为添加 `ulps` 这类 `kind` 留有余地，且不破坏现有调用点。

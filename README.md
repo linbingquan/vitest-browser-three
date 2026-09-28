@@ -49,8 +49,7 @@ it("fuzz testing", async () => {
     input: (i) => (i / 128) * Math.PI * 2,
     test: (x) => sin(x),
     expected: (x) => Math.sin(x),
-    tolerance: 1e-3,
-    absolute: true,
+    tolerance: { kind: "absolute", value: 1e-3 },
   });
 });
 ```
