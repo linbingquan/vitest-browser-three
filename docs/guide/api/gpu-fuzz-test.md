@@ -16,8 +16,9 @@ interface FuzzSpec {
   input: (i: number) => number; // CPU input value generator (receives instance index)
   test: (x: Node<"float">) => Node; // TSL expression under test
   expected: (x: number, instance: number) => number | number[]; // CPU reference value
-  tolerance?: number; // Tolerance (default: 1e-6)
-  absolute?: boolean; // Use absolute tolerance instead of relative (default: false)
+  // Tolerance: a bare number is relative (the default); use { kind: "absolute", value }
+  // for periodic functions near zero crossings.
+  tolerance?: number | { kind: "relative" | "absolute"; value: number };
   backends?: readonly BackendName[]; // Backends to run against. Defaults to DEFAULT_BACKENDS (['webgpu', 'webgl']). Unavailable backends are soft-skipped.
 }
 ```
@@ -37,8 +38,7 @@ it("sin", async () => {
     input: (i) => (i / 128) * Math.PI * 2,
     test: (x) => sin(x),
     expected: (x) => Math.sin(x),
-    tolerance: 1e-3,
-    absolute: true, // Use absolute tolerance for periodic functions
+    tolerance: { kind: "absolute", value: 1e-3 }, // Use absolute tolerance for periodic functions
   });
 });
 ```
@@ -53,9 +53,11 @@ input: (i) => ((i + 0.5) / 128) * Math.PI * 2; // half-step
 
 For continuous functions like `sin` and `cos`, both `(i / n)` and `((i + 0.5) / n)` work; half-step is a defensive habit recommended by the project's design decisions.
 
-When to use `absolute: true`:
+When to use absolute tolerance:
 
 For periodic functions like `sin` and `cos`, f32 (GPU) and f64 (CPU) precision differences can cause relative tolerance to fail near zero crossings. For example, `sin(f32(π))` typically returns a value very close to 0 on GPU but `Math.sin(f32(π))` returns `-8.74e-8` due to double precision computation. Using absolute tolerance avoids this issue.
+
+`tolerance` accepts a bare number (relative, the default) or the object form shown above. A bare number is all you need for the vast majority of cases; reach for `{ kind: "absolute" }` only when comparing values that can legitimately cross zero. The value must be a finite non-negative number and `kind` must be `"relative"` or `"absolute"`; anything else throws a `TypeError` before any GPU work starts.
 
 ### Identity Function
 
@@ -124,8 +126,7 @@ it("cos", async () => {
     input: (i) => (i / 64) * Math.PI * 2,
     test: (x) => cos(x),
     expected: (x) => Math.cos(x),
-    tolerance: 1e-3,
-    absolute: true,
+    tolerance: { kind: "absolute", value: 1e-3 },
   });
 });
 ```
@@ -182,5 +183,5 @@ it("failing", async () => {
   });
 });
 // Error: gpuFuzzTest "failing" failed (1/8 instances):
-//   - instance 5 (input 5.0), component 0: 50.0 !== 999.0 (tolerance 1e-6)
+//   - instance 5 (input 5.0), component 0: 50.0 !== 999.0 (tolerance relative 0.000001)
 ```

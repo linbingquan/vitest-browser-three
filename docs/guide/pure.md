@@ -126,8 +126,7 @@ it("trig identity", async () => {
     input: (i) => (i / 1024) * Math.PI * 2,
     test: (x) => sin(x).pow(2).add(cos(x).pow(2)),
     expected: () => 1,
-    tolerance: 1e-6,
-    absolute: true, // use absolute tolerance near zero crossings
+    tolerance: { kind: "absolute", value: 1e-6 }, // use absolute tolerance near zero crossings
   });
 });
 ```

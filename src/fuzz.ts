@@ -11,6 +11,53 @@ import { formatFloat } from "./assert/format.ts";
 import { closeRelCompare, closeAbsCompare } from "./assert/compare.ts";
 
 /**
+ * How to interpret a tolerance value for fuzz comparison.
+ *
+ * A bare `number` is shorthand for `{ kind: "relative", value: n }` — the
+ * default relative comparison. An object makes the mode explicit and leaves
+ * room for further kinds (e.g. `ulps`) without breaking existing call sites.
+ */
+export type Tolerance = number | { kind: "relative" | "absolute"; value: number };
+
+/** A tolerance spec resolved to an explicit kind + value. */
+type ResolvedTolerance = { kind: "relative" | "absolute"; tolerance: number };
+
+/** Resolve a public tolerance spec to an explicit kind + value. */
+function resolveTolerance(t: Tolerance | undefined): ResolvedTolerance {
+  const v = t ?? DEFAULT_TOLERANCE;
+  if (typeof v === "number") {
+    if (!Number.isFinite(v) || v < 0) {
+      throw new TypeError(
+        `[vitest-browser-three] gpuFuzzTest tolerance must be a finite non-negative number, got ${v}`,
+      );
+    }
+    return { kind: "relative", tolerance: v };
+  }
+  if (typeof v.value !== "number") {
+    throw new TypeError(
+      `[vitest-browser-three] gpuFuzzTest tolerance object must have a numeric 'value', got ${typeof v.value}`,
+    );
+  }
+  if (!Number.isFinite(v.value) || v.value < 0) {
+    throw new TypeError(
+      `[vitest-browser-three] gpuFuzzTest tolerance object must have a finite non-negative numeric 'value', got ${v.value}`,
+    );
+  }
+  if (v.kind !== "relative" && v.kind !== "absolute") {
+    throw new TypeError(
+      `[vitest-browser-three] gpuFuzzTest tolerance object 'kind' must be "relative" or "absolute", got ${String(v.kind)}`,
+    );
+  }
+  return { kind: v.kind, tolerance: v.value };
+}
+
+/** Render a tolerance for error messages, including its kind so relative vs
+ * absolute is unambiguous when debugging a failure. */
+function describeTolerance({ kind, tolerance }: ResolvedTolerance): string {
+  return `${kind} ${String(tolerance)}`;
+}
+
+/**
  * Deterministic fuzz-test spec: every instance gets one scalar input derived
  * from its index, one GPU expression evaluated on that input, and one CPU-side
  * reference value. All instances run in a single compute pass.
@@ -25,18 +72,16 @@ export interface FuzzSpec {
   /** CPU-side reference value(s) for each instance. */
   expected: (x: number, instance: number) => number | number[];
   /**
-   * Tolerance for comparisons. When `absolute` is true, uses absolute tolerance
-   * (`|a - e| <= tolerance`); otherwise uses relative tolerance
-   * (`|a - e| <= tolerance * max(|a|, |e|, 1e-12)`).
+   * Tolerance for comparisons. A bare number means relative tolerance
+   * (`|a - e| <= tolerance * max(|a|, |e|, 1e-12)`); this is the default and
+   * covers the overwhelming majority of cases.
+   *
+   * Pass `{ kind: "absolute", value }` for absolute tolerance
+   * (`|a - e| <= value`) for periodic functions like sin/cos, where f32 and
+   * f64 precision differences cause relative tolerance to fail near zero
+   * crossings (e.g. sin(π) differs between f32 and f64).
    */
-  tolerance?: number;
-  /**
-   * If true, use absolute tolerance (`|a - e| <= tolerance`) instead of the
-   * default relative tolerance. Use this for periodic functions like sin/cos
-   * where f32 and f64 precision differences can cause relative tolerance to
-   * fail near zero crossings (e.g. sin(π) differs between f32 and f64).
-   */
-  absolute?: boolean;
+  tolerance?: Tolerance;
   /**
    * Backends to run this suite against. Defaults to the harness default,
    * or `['webgpu', 'webgl']`. Unavailable backends are soft-skipped.
@@ -59,16 +104,15 @@ function padExpected(value: number | number[]): [number, number, number, number]
 }
 
 /** Implementation of gpuFuzzTest for a single backend; see gpuFuzzTest for contract. */
-async function runFuzzBackend(name: string, spec: FuzzSpec, backend: BackendName): Promise<void> {
-  const { instances, input, test, expected, absolute } = spec;
-  const tolerance = spec.tolerance ?? DEFAULT_TOLERANCE;
-  const compare = absolute ? closeAbsCompare : closeRelCompare;
-
-  if (!Number.isInteger(instances) || instances < 1) {
-    throw new Error(
-      `[vitest-browser-three] gpuFuzzTest "${name}": instances must be a positive integer.`,
-    );
-  }
+async function runFuzzBackend(
+  name: string,
+  spec: FuzzSpec,
+  backend: BackendName,
+  toleranceSpec: ResolvedTolerance,
+): Promise<void> {
+  const { instances, input, test, expected } = spec;
+  const { kind, tolerance } = toleranceSpec;
+  const compare = kind === "absolute" ? closeAbsCompare : closeRelCompare;
 
   const inputValues = new Float32Array(instances);
   const expectedValues = new Float32Array(instances * 4);
@@ -145,7 +189,7 @@ async function runFuzzBackend(name: string, spec: FuzzSpec, backend: BackendName
       if (!compare(a, e, tolerance)) {
         failures.push(
           `instance ${i} (input ${formatFloat(inputValues[i])}), component ${c}: ` +
-            `${formatFloat(a)} !== ${formatFloat(e)} (tolerance ${tolerance})`,
+            `${formatFloat(a)} !== ${formatFloat(e)} (tolerance ${describeTolerance(toleranceSpec)})`,
         );
         break;
       }
@@ -188,12 +232,22 @@ async function runFuzzBackend(name: string, spec: FuzzSpec, backend: BackendName
  * ```
  */
 export async function gpuFuzzTest(name: string, spec: FuzzSpec): Promise<void> {
+  // Validate pure spec input before any GPU work: a bad tolerance or instance
+  // count must be reported identically in every environment, including ones
+  // where no requested backend is available.
+  if (!Number.isInteger(spec.instances) || spec.instances < 1) {
+    throw new Error(
+      `[vitest-browser-three] gpuFuzzTest "${name}": instances must be a positive integer.`,
+    );
+  }
+  const toleranceSpec = resolveTolerance(spec.tolerance);
+
   const requested = spec.backends ?? DEFAULT_BACKENDS;
   const available = await resolveAvailableBackends(requested, `gpuFuzzTest "${name}"`);
 
   for (const backend of available) {
     try {
-      await runFuzzBackend(name, spec, backend);
+      await runFuzzBackend(name, spec, backend, toleranceSpec);
     } catch (error) {
       const suffix = `[backend: ${backend}]`;
       const message = error instanceof Error ? error.message : String(error);
