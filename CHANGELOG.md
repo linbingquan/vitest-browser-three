@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-09-28
+
+### Changed
+
+- `gpuFuzzTest` now takes `tolerance` as a `number` (relative, the default)
+  or `{ kind: "absolute", value: number }` (absolute) instead of the
+  `absolute?: boolean` switch. A bare `tolerance: 1e-3` is unchanged; only
+  callers that previously passed `absolute: true` must rewrite it as
+  `tolerance: { kind: "absolute", value: 1e-3 }`.
+
+  **Breaking**: `FuzzSpec.absolute` was removed. Callers still passing it will
+  fail to compile (`Object literal may only specify known properties`).
+
+  **Migration**:
+
+  Before:
+
+  ```ts
+  await gpuFuzzTest("sin", {
+    instances: 128,
+    input: (i) => (i / 128) * Math.PI * 2,
+    test: (x) => sin(x),
+    expected: (x) => Math.sin(x),
+    tolerance: 1e-3,
+    absolute: true,
+  });
+  ```
+
+  After:
+
+  ```ts
+  await gpuFuzzTest("sin", {
+    instances: 128,
+    input: (i) => (i / 128) * Math.PI * 2,
+    test: (x) => sin(x),
+    expected: (x) => Math.sin(x),
+    tolerance: { kind: "absolute", value: 1e-3 },
+  });
+  ```
+
+  **Validation**: the tolerance must now be a finite non-negative number
+  (`value` in the object form) and `kind` must be `"relative"` or
+  `"absolute"`; violations throw a `TypeError` before any GPU work starts.
+  Previously `tolerance: NaN` or a negative tolerance made every instance
+  report as a failure, `tolerance: Infinity` silently passed every
+  comparison, and an unrecognized `kind` silently fell back to relative —
+  all now rejected up front. Use a large-but-finite tolerance if you
+  intentionally want to relax the check.
+
+### Compatibility
+
+- Developed and tested against `vitest@5.0.3`. The `vitest` peer
+  dependency remains `>=4.0.0`: Vitest 4.x is also supported, since the
+  only runtime Vitest touchpoint (`afterAll`) is stable across both
+  major versions.
+- **Breaking**: `FuzzSpec.absolute` has been removed (see `### Changed`).
+  Passing it now fails TypeScript compilation; replace it with
+  `tolerance: { kind: "absolute", value }`. This ships under the next
+  major version bump.
+
+Full Changelog: [v0.0.5...v0.0.6](https://github.com/linbingquan/vitest-browser-three/compare/v0.0.5...v0.0.6)
+
 ## [0.0.5] - 2026-09-15
 
 ### Changed
@@ -145,6 +207,7 @@ Full Changelog: [v0.0.1...v0.0.2](https://github.com/linbingquan/vitest-browser-
 
 Full Changelog: [v0.0.1](https://github.com/linbingquan/vitest-browser-three/commits/v0.0.1)
 
+[0.0.6]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.2...v0.0.3
