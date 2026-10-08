@@ -1,15 +1,6 @@
-node_modules
-dist
-*.log
-.DS_Store
-!.vscode/
-!.vscode/settings.json
-!.vscode/extensions.json
-
-# dotenv environment variable files
-.env
-.env.*
-!.env.example
+node_modules/
+dist/
+.vitest/
 
 .pnpm-store
 *.tgz

@@ -3,9 +3,9 @@
 ## Development Setup
 
 ```bash
-pnpm install   # install dependencies
-pnpm check     # format + lint + typecheck
-pnpm test      # browser-mode tests (requires playwright chromium)
+npm install     # install dependencies
+npm run check   # format + lint
+npm run test    # browser-mode tests (requires playwright chromium)
 ```
 
 ## Testing conventions
@@ -26,14 +26,14 @@ Releases are performed manually by maintainers:
    `package.json`, and creates a commit):
 
    ```bash
-   vp exec bumpp
+   npx bumpp
    ```
 
 2. Build and publish (`prepublishOnly` builds automatically):
 
    ```bash
-   vp run build
-   pnpm publish --access public
+   npm run build
+   npm publish --access public
    ```
 
 3. Create a git tag and push it:

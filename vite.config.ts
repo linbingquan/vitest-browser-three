@@ -1,4 +1,6 @@
-import { defineConfig } from "vite-plus";
+/// <reference types="vitest/config" />
+
+import { defineConfig } from "vite";
 import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
@@ -7,7 +9,6 @@ export default defineConfig({
       enabled: true,
       headless: true,
       screenshotFailures: false,
-      // vite-plus types lag behind vitest 4's provider factory API
       provider: playwright({
         launchOptions: {
           // Default to software rendering (works in restricted containers).
@@ -29,31 +30,5 @@ export default defineConfig({
       }),
       instances: [{ browser: "chromium" }],
     },
-  },
-  staged: {
-    "*": "vp check --fix",
-  },
-  pack: {
-    entry: ["src/index.ts", "src/pure.ts"],
-    dts: {
-      tsgo: true,
-    },
-    // Keep hand-maintained "exports" in package.json: tsdown's auto
-    // generation (experimental) rewrites the map without the "types"
-    // conditions, breaking TypeScript consumers on node16/bundler resolution.
-    deps: {
-      neverBundle: ["three", "three/tsl", "three/webgpu", /^vitest($|\/)/, /^@vitest\//],
-    },
-  },
-  fmt: {
-    tabWidth: 2,
-    semi: true,
-    singleQuote: false,
-    endOfLine: "lf",
-    ignorePatterns: ["dist", "node_modules"],
-  },
-  lint: {
-    options: { typeAware: true, typeCheck: true },
-    ignorePatterns: ["dist", "node_modules"],
   },
 });

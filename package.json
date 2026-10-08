@@ -50,36 +50,34 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp pack",
-    "dev": "vp pack --watch",
-    "test": "vp test",
-    "check": "vp check",
-    "release": "vp exec bumpp",
-    "prepublishOnly": "vp run build",
-    "prepare": "vp config"
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "check": "oxlint && oxfmt --check",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "release": "npx bumpp",
+    "prepublishOnly": "tsdown",
+    "prepare": "bash scripts/prepare"
   },
   "devDependencies": {
-    "@types/node": "^26.5.1",
+    "@types/node": "^26.6.4",
     "@types/three": "^0.186.0",
-    "@vitest/browser": "4.1.11",
-    "@vitest/browser-playwright": "4.1.11",
+    "@vitest/browser-playwright": "^5.0.3",
     "bumpp": "^11.1.0",
+    "oxfmt": "^0.72.0",
+    "oxlint": "^1.87.0",
     "playwright": "^1.63.0",
-    "three": "^0.186.0",
+    "three": "^0.186.1",
+    "tsdown": "^0.23.0",
     "typescript": "^7.0.2",
-    "vite": "catalog:",
-    "vite-plus": "catalog:",
-    "vitest": "4.1.11"
+    "vite": "^8.3.3",
+    "vitest": "^5.0.3"
   },
   "peerDependencies": {
     "three": ">=0.184.0",
     "vitest": ">=4.0.0"
-  },
-  "devEngines": {
-    "packageManager": {
-      "name": "pnpm",
-      "version": "12.4.1",
-      "onFail": "download"
-    }
   }
 }

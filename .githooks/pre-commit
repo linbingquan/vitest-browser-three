@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "pre-commit: oxlint + oxfmt"
+
+STAGED=$(git diff --cached --diff-filter=d --name-only || true)
+[ -z "$STAGED" ] && exit 0
+
+LINT_FILES=$(echo "$STAGED" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs)$' || true)
+
+FMT_FILES=$(echo "$STAGED" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|json|md|markdown)$' || true)
+
+if [ -n "$LINT_FILES" ]; then
+  LINT_COUNT=$(echo "$LINT_FILES" | wc -l | tr -d ' ')
+  echo "pre-commit: linting ${LINT_COUNT} file(s)..."
+
+  if ! echo "$LINT_FILES" | tr '\n' '\0' | xargs -0 npx oxlint; then
+    echo "pre-commit: FAILED lint (fix errors above before committing)"
+    exit 1
+  fi
+
+  echo "pre-commit: lint passed"
+fi
+
+if [ -n "$FMT_FILES" ]; then
+  FMT_COUNT=$(echo "$FMT_FILES" | wc -l | tr -d ' ')
+  echo "pre-commit: formatting ${FMT_COUNT} file(s)..."
+
+  echo "$FMT_FILES" | tr '\n' '\0' | xargs -0 npx oxfmt
+  echo "$FMT_FILES" | tr '\n' '\0' | xargs -0 git add
+
+  echo "pre-commit: formatted ${FMT_COUNT} file(s)"
+fi
+
+# DECISIONS.md (English, authoritative) and DECISIONS.zh.md (Chinese
+# translation) must be updated in the same commit.
+if git diff --cached --name-only | grep -q '^docs/DECISIONS\.md$'; then
+  if ! git diff --cached --name-only | grep -q '^docs/DECISIONS\.zh\.md$'; then
+    echo "ERROR: docs/DECISIONS.md changed but docs/DECISIONS.zh.md is not staged in the same commit."
+    echo "Update the Chinese translation and stage it, or explicitly skip with 'git commit --no-verify'."
+    exit 1
+  fi
+fi

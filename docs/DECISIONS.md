@@ -234,9 +234,9 @@ must be refactored into explicit parameters.
 
 ## Dependency strategy
 
-- `three` and `vitest` / `@vitest/*` are always external and never inlined
-  (an early entry importing vitest once caused vp pack to auto-inline vitest
-  internals; fixed).
+- `three` and `vitest` / `@vitest/*` are always external and never inlined.
+  An early build once auto-inlined vitest internals through a transitive
+  entry; this is now guarded by the `neverBundle` config.
 - `three >=0.184.0` and `vitest >=4.0.0` are declared as peerDependencies;
   the library imports vitest at runtime, so consumers must have vitest
   installed directly.

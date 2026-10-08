@@ -197,8 +197,9 @@ API 后再评估切换或提供兼容层。（实测：上游原型至今演化�
 
 ## 依赖策略
 
-- `three` 与 `vitest` / `@vitest/*` 一律 external，绝不内联（早期入口引
-  入 vitest 曾导致 vp pack 自动内联 vitest 内部包，已修复）。
+- `three` 与 `vitest` / `@vitest/*` 一律 external，绝不内联。
+  早期构建曾通过传递性入口自动内联 vitest 内部包；现已通过
+  `neverBundle` 配置加以保护。
 - `three >=0.184.0` 与 `vitest >=4.0.0` 声明为 peerDependencies；本库运行
   时直接 import vitest，要求项目直接依赖它。
 - 已禁用 `pack.exports` 自动生成：tsdown 的实验性 exports 元数据会重写
