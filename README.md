@@ -27,7 +27,7 @@ npm install -D @types/three
 
 > If you already have Vitest Browser Mode configured, skip step 2.
 >
-> **Note:** Tested with Vitest 4.x, Playwright, and `three >=0.184.0`.
+> **Note:** Tested with `vitest >= 4.0.0`, `playwright >= 1.62.0`, and `three >=0.184.0`.
 
 ## Quick Start
 
@@ -111,7 +111,8 @@ do not need to probe manually.
 
 ## Compatibility
 
-This library is developed and tested against `three >=0.184.0` and `vitest@4.x`.
+This library is developed and tested against `three >=0.184.0` (including r188)
+and `vitest >= 4.0.0`.
 
 It declares `three >=0.184.0` and `vitest >=4.0.0` as peer dependencies to allow flexibility. If you upgrade to a newer version and encounter issues:
 

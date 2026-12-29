@@ -1,6 +1,6 @@
 // NOTE: WebGL2 backend does not support atomic operations in storage buffers,
 // so these tests are intentionally WebGPU-only.
-// Reference: three.js test/unit/addons/tsl/GPUAtomicsStorage.tests.js (MIT)
+// Reference: three.js test/unit/src/nodes/tsl/GPUAtomicsStorage.tests.js (MIT)
 
 import { describe, expect, it } from "vitest";
 import {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { closeRelCompare, closeAbsCompare } from "../src/assert/compare.ts";
+import { closeRelCompare, closeAbsCompare, compareComponents } from "../src/assert/compare.ts";
 
 describe("closeRelCompare", () => {
   it("passes when actual equals expected", () => {
@@ -40,6 +40,21 @@ describe("closeRelCompare", () => {
     expect(closeRelCompare(1.0, 1.0, 0)).toBe(true);
     expect(closeRelCompare(1.000001, 1.0, 0)).toBe(false);
   });
+
+  it("treats equal non-finite values as equal (consistent with eq)", () => {
+    expect(closeRelCompare(Infinity, Infinity, 1e-6)).toBe(true);
+    expect(closeRelCompare(-Infinity, -Infinity, 1e-6)).toBe(true);
+    expect(closeRelCompare(NaN, NaN, 1e-6)).toBe(false); // NaN never equals anything
+  });
+
+  it("never treats a non-finite value as close to a different value", () => {
+    // Regression: the relative bound scales to Infinity, so without the
+    // finite guard `Infinity <= Infinity` accepted any pair.
+    expect(closeRelCompare(Infinity, -Infinity, 1e-6)).toBe(false);
+    expect(closeRelCompare(Infinity, 5, 1e-6)).toBe(false);
+    expect(closeRelCompare(5, Infinity, 1e-6)).toBe(false);
+    expect(closeRelCompare(Infinity, 1e308, 1e-6)).toBe(false);
+  });
 });
 
 describe("closeAbsCompare", () => {
@@ -69,5 +84,30 @@ describe("closeAbsCompare", () => {
     expect(closeAbsCompare(0, 0, 1e-6)).toBe(true);
     expect(closeAbsCompare(1e-7, 0, 1e-6)).toBe(true);
     expect(closeAbsCompare(1e-5, 0, 1e-6)).toBe(false);
+  });
+
+  it("treats equal non-finite values as equal (consistent with eq)", () => {
+    expect(closeAbsCompare(Infinity, Infinity, 1e-6)).toBe(true);
+    expect(closeAbsCompare(-Infinity, -Infinity, 1e-6)).toBe(true);
+    expect(closeAbsCompare(Infinity, -Infinity, 1e-6)).toBe(false);
+    expect(closeAbsCompare(NaN, NaN, 1e-6)).toBe(false);
+  });
+});
+
+describe("compareComponents (gpuTest path)", () => {
+  // Regression: the closeAbs branch used to inline `Math.abs(a - e) <= tolerance`,
+  // bypassing closeAbsCompare and misjudging Infinity vs Infinity (NaN) as failure.
+  it("closeAbs routes through closeAbsCompare: equal infinities pass", () => {
+    expect(compareComponents([Infinity], [Infinity], "closeAbs", 1e-6)[0].ok).toBe(true);
+    expect(compareComponents([-Infinity], [-Infinity], "closeAbs", 1e-6)[0].ok).toBe(true);
+  });
+
+  it("closeAbs still rejects opposite infinities", () => {
+    expect(compareComponents([Infinity], [-Infinity], "closeAbs", 1e-6)[0].ok).toBe(false);
+  });
+
+  it("closeRel routes through closeRelCompare", () => {
+    expect(compareComponents([Infinity], [Infinity], "closeRel", 1e-6)[0].ok).toBe(true);
+    expect(compareComponents([Infinity], [5], "closeRel", 1e-6)[0].ok).toBe(false);
   });
 });

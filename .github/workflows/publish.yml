@@ -1,0 +1,135 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write # npm trusted publishing (OIDC) — no npm token anywhere
+  contents: write # create/edit the GitHub Release
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest # trusted publishing requires GitHub-hosted runners
+    timeout-minutes: 30
+    # NOTE: no `environment:` — the npm trust config was created without one.
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # full history + tags: ancestry check & previous-tag lookup
+
+      - name: Validate tag, version, and branch
+        id: meta
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$tag' must look like vMAJOR.MINOR.PATCH (e.g. v0.0.7)."
+            exit 1
+          fi
+          version="$(jq -r .version package.json)"
+          if [ "${tag#v}" != "$version" ]; then
+            echo "::error::Tag $tag does not match package.json version $version."
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag $tag points to a commit that is not on main."
+            exit 1
+          fi
+          prev="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=$prev" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          PREV_TAG: ${{ steps.meta.outputs.prev_tag }}
+        run: |
+          set -euo pipefail
+          ver_re="${VERSION//./\\.}"
+          awk -v ver="$ver_re" '
+            $0 ~ "^## \\[" ver "\\]([ \t]|$)" { found = 1; next }
+            /^## / { if (found) exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
+            echo "::error::No '## [$VERSION]' section in CHANGELOG.md. Rename [Unreleased] to [$VERSION] - DATE and commit before tagging."
+            exit 1
+          fi
+          if [ -n "$PREV_TAG" ]; then
+            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+              "$GITHUB_REPOSITORY" "$PREV_TAG" "$GITHUB_REF_NAME" \
+              >> "$RUNNER_TEMP/release-notes.md"
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*" # same as ci.yml; currently Node 26 LTS
+          package-manager-cache: false # no dependency caching in release builds
+          # no registry-url: default is registry.npmjs.org, and this avoids
+          # writing an .npmrc with a token placeholder (publish uses OIDC).
+
+      - name: Ensure npm >= 11.5.1 (trusted publishing requirement)
+        run: |
+          set -euo pipefail
+          if ! printf '%s\n%s\n' "11.5.1" "$(npm -v)" | sort -VC; then
+            npm install -g npm@latest
+          fi
+          npm -v
+
+      - name: Check version is not already published
+        id: registry
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          pkg="$(jq -r .name package.json)"
+          if npm view "$pkg@$VERSION" version > /dev/null 2>&1; then
+            if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+              echo "::error::$pkg@$VERSION is already on npm. Bump the version; never reuse a tag."
+              exit 1
+            fi
+            # Re-run after a partial failure (publish succeeded, later step
+            # failed): skip publishing and let the Release step finish.
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check (format + lint + types)
+        run: npm run fmt:check && npm run lint && npm run typecheck
+
+      - name: Install Playwright chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Test (browser mode, WebGPU + WebGL2)
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Publish to npm (OIDC, provenance automatic)
+        if: steps.registry.outputs.already_published != 'true'
+        run: npm publish # prepublishOnly (tsdown) rebuilds; publishConfig.access=public
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$tag" --verify-tag --title "$tag" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi

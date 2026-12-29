@@ -6,7 +6,7 @@
 import { Node, StorageInstancedBufferAttribute } from "three/webgpu";
 import type { TypedArray } from "three/webgpu";
 import { Fn, If, Stack, instanceIndex, storage, vec4 } from "three/tsl";
-import { getRenderer, type BackendName, resolveAvailableBackends } from "../context.ts";
+import { getRenderer, type BackendName, runOnAvailableBackends } from "../context.ts";
 import { readStorage } from "../readback.ts";
 import { randomCanaryValue, MAX_COLUMNS } from "./constants.ts";
 import { DEFAULT_BACKENDS } from "../config.ts";
@@ -67,8 +67,8 @@ export async function runBackend(
 
   const actualBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
   const expectedBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  const actualStorage = storage(actualBuffer, "vec4", totalRows);
-  const expectedStorage = storage(expectedBuffer, "vec4", totalRows);
+  const actualStorage = storage(actualBuffer, "vec4");
+  const expectedStorage = storage(expectedBuffer, "vec4");
 
   const renderer = await getRenderer(backend);
 
@@ -244,23 +244,9 @@ export async function gpuTest(
     );
   }
 
-  const requested = options.backends ?? DEFAULT_BACKENDS;
-  const available = await resolveAvailableBackends(requested, `gpuTest "${name}"`);
-
-  for (const backend of available) {
-    try {
-      await runBackend(name, fn, maxAssertions, backend);
-    } catch (error) {
-      // Tag failures with the backend so multi-backend runs are diagnosable;
-      // append only, so message-based regex assertions keep matching.
-      const suffix = `[backend: ${backend}]`;
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes(suffix)) {
-        const wrapped = new Error(`${message}\n(failed on ${suffix})`);
-        wrapped.cause = error;
-        throw wrapped;
-      }
-      throw error;
-    }
-  }
+  await runOnAvailableBackends(
+    options.backends ?? DEFAULT_BACKENDS,
+    `gpuTest "${name}"`,
+    (backend) => runBackend(name, fn, maxAssertions, backend),
+  );
 }

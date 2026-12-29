@@ -118,7 +118,7 @@ On three.js r0.185, unused storage nodes can break buffer registration:
 
 ```ts
 // BAD: unused buffer causes registration failure
-const unused = storage(new Float32Array([0]), "float", 0);
+const unused = storage(new Float32Array([0]), "float");
 const kernel = Fn(() => {
   // unused is never used in the kernel
 })().compute(1);
@@ -126,7 +126,7 @@ const kernel = Fn(() => {
 
 ```ts
 // GOOD: only create buffers that are actually used
-const buffer = storage(new Float32Array([0]), "float", 0);
+const buffer = storage(new Float32Array([0]), "float");
 const kernel = Fn(() => {
   buffer.element(uint(0)).assign(float(1));
 })().compute(1);

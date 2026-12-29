@@ -2,7 +2,7 @@ import type { Node } from "three/webgpu";
 import { StorageInstancedBufferAttribute } from "three/webgpu";
 import { Fn, If, instanceIndex, storage, float, vec4 } from "three/tsl";
 import { randomCanaryValue } from "./assert/constants.ts";
-import { getRenderer, resolveAvailableBackends, type BackendName } from "./context.ts";
+import { getRenderer, runOnAvailableBackends, type BackendName } from "./context.ts";
 import { DEFAULT_BACKENDS } from "./config.ts";
 import { readStorage } from "./readback.ts";
 import { DEFAULT_TOLERANCE } from "./assert/runner.ts";
@@ -137,9 +137,9 @@ async function runFuzzBackend(
     ),
     4,
   );
-  const inputStorage = storage(inputBuffer, "vec4", totalRows);
+  const inputStorage = storage(inputBuffer, "vec4");
   const actualBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  const actualStorage = storage(actualBuffer, "vec4", totalRows);
+  const actualStorage = storage(actualBuffer, "vec4");
   // NOTE: do not wrap expectedValues in a storage() node — creating a storage
   // node that is never used inside a kernel breaks backend buffer registration
   // for the attributes that ARE used (observed on three r0.185). Expected
@@ -242,21 +242,9 @@ export async function gpuFuzzTest(name: string, spec: FuzzSpec): Promise<void> {
   }
   const toleranceSpec = resolveTolerance(spec.tolerance);
 
-  const requested = spec.backends ?? DEFAULT_BACKENDS;
-  const available = await resolveAvailableBackends(requested, `gpuFuzzTest "${name}"`);
-
-  for (const backend of available) {
-    try {
-      await runFuzzBackend(name, spec, backend, toleranceSpec);
-    } catch (error) {
-      const suffix = `[backend: ${backend}]`;
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes(suffix)) {
-        const wrapped = new Error(`${message}\n(failed on ${suffix})`);
-        wrapped.cause = error;
-        throw wrapped;
-      }
-      throw error;
-    }
-  }
+  await runOnAvailableBackends(
+    spec.backends ?? DEFAULT_BACKENDS,
+    `gpuFuzzTest "${name}"`,
+    (backend) => runFuzzBackend(name, spec, backend, toleranceSpec),
+  );
 }

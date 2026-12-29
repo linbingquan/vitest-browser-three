@@ -133,7 +133,7 @@ export async function rawComputeTest(
  *
  * @example
  * ```ts
- * const buffer = storage(new Uint32Array([0]), 'uint', 0);
+ * const buffer = storage(new Uint32Array([0]), 'uint');
  * // ... dispatch compute kernel that modifies buffer ...
  * const data = await readUintBuffer(renderer, buffer.value);
  * expect(data[0]).toBe(123);
@@ -167,7 +167,7 @@ export async function readUintBuffer(
  *
  * @example
  * ```ts
- * const buffer = storage(new Int32Array([0]), 'int', 0);
+ * const buffer = storage(new Int32Array([0]), 'int');
  * // ... dispatch compute kernel that modifies buffer ...
  * const data = await readIntBuffer(renderer, buffer.value);
  * expect(data[0]).toBe(-1);

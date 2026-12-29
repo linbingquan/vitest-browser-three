@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { float, sin } from "three/tsl";
+import { float, sin, vec3 } from "three/tsl";
 import { gpuTest, gpuFuzzTest, isBackendAvailable, DEFAULT_BACKENDS } from "../src/index.ts";
 
 describe("multi-backend support", () => {
@@ -37,5 +37,26 @@ describe("multi-backend support", () => {
     await expect(
       gpuTest("unavailable-backend", ({ eq }) => eq(float(1), float(1)), { backends: [] }),
     ).rejects.toThrow(/no requested GPU backends/);
+  });
+
+  it("tags per-backend failures and preserves the original error as cause", async () => {
+    let caught: unknown;
+    try {
+      await gpuTest(
+        "backend-tag",
+        ({ eq }) => {
+          eq(float(1), vec3(1, 2, 3)); // type mismatch -> throws while building the kernel
+        },
+        { backends: DEFAULT_BACKENDS },
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    const error = caught as Error;
+    expect(error.message).toMatch(/\[backend: (webgpu|webgl)\]/);
+    expect(error.message).toMatch(/type mismatch/);
+    expect(error.cause).toBeInstanceOf(Error);
   });
 });

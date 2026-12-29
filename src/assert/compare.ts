@@ -24,7 +24,9 @@ export const RELATIONAL_OPS: Partial<Record<AssertionKind, string>> = {
 
 /**
  * Standard relative tolerance comparison.
- * Returns true iff `|actual - expected| <= tolerance * max(|actual|, |expected|, ZERO_FLOOR)`.
+ * Returns true iff `actual === expected` (including same-sign `±Infinity`) or,
+ * for finite values, `|actual - expected| <= tolerance * max(|actual|, |expected|, ZERO_FLOOR)`.
+ * Non-finite values are close only when exactly equal.
  *
  * Using `max(|a|, |e|)` (rather than `|e|` alone) keeps the tolerance
  * symmetric so that a tiny `expected` does not make the test trivially easy
@@ -34,6 +36,12 @@ export const RELATIONAL_OPS: Partial<Record<AssertionKind, string>> = {
  * (gpuFuzzTest path) so both APIs use identical semantics.
  */
 export function closeRelCompare(actual: number, expected: number, tolerance: number): boolean {
+  // Exact equality, including same-sign infinities (Inf - Inf would be NaN).
+  if (actual === expected) return true;
+  // Relative tolerance is ill-defined against a non-finite value: the scaled
+  // bound would itself be Infinity, so `Infinity <= Infinity` would accept any
+  // pair (e.g. Inf vs finite, or +Inf vs -Inf). Reject non-finite mismatches.
+  if (!Number.isFinite(actual) || !Number.isFinite(expected)) return false;
   return (
     Math.abs(actual - expected) <=
     tolerance * Math.max(Math.abs(actual), Math.abs(expected), ZERO_FLOOR)
@@ -41,9 +49,12 @@ export function closeRelCompare(actual: number, expected: number, tolerance: num
 }
 
 /**
- * Absolute tolerance comparison. Returns true iff |actual - expected| <= tolerance.
+ * Absolute tolerance comparison.
+ * Returns true iff `actual === expected` or `|actual - expected| <= tolerance`.
  */
 export function closeAbsCompare(actual: number, expected: number, tolerance: number): boolean {
+  // See closeRelCompare: keep non-finite equality consistent with eq().
+  if (actual === expected) return true;
   return Math.abs(actual - expected) <= tolerance;
 }
 
@@ -73,7 +84,7 @@ export function compareComponents(
         ok = a === e;
         break;
       case "closeAbs":
-        ok = Math.abs(a - e) <= tolerance;
+        ok = closeAbsCompare(a, e, tolerance);
         break;
       case "closeRel":
         ok = closeRelCompare(a, e, tolerance);
@@ -111,8 +122,14 @@ export function describeFailure(
   label: string,
 ): string {
   const op = RELATIONAL_OPS[kind];
+  const expected = formatFloat(d.expected);
+  const actual = formatFloat(d.actual);
+  const values = `expected ${expected}, got ${actual}`;
+  // `eq` is exact equality (no tolerance); only closeAbs/closeRel report one.
   const core = op
-    ? `expected ${op} ${formatFloat(d.expected)}, got ${formatFloat(d.actual)}`
-    : `expected ${formatFloat(d.expected)}, got ${formatFloat(d.actual)} (tolerance ${tolerance})`;
+    ? `expected ${op} ${expected}, got ${actual}`
+    : kind === "eq"
+      ? values
+      : `${values} (tolerance ${tolerance})`;
   return `${label}, component ${d.index}: ${core}`;
 }

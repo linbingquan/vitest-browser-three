@@ -8,10 +8,12 @@
 
 ## 上游对齐
 
-参照上游：three.js 原型 GPU 测试工具（基于 QUnit），当前文件：
+参照上游：three.js 原型 GPU 测试工具（自
+[three.js PR #35323](https://github.com/mrdoob/three.js/pull/35323)
+起基于 Vitest），当前文件：
 
-- [`gpu-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-test-utils.js) — `gpuTest` / `gpuFuzzTest`
-- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-raw-test-utils.js) — `rawComputeTest` / `readUintBuffer` / `readIntBuffer`
+- [`gpu-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/src/nodes/tsl/gpu-test-utils.js) — `gpuTest` / `gpuFuzzTest`
+- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/src/nodes/tsl/gpu-raw-test-utils.js) — `rawComputeTest` / `readUintBuffer` / `readIntBuffer`
 
 | 维度                  | 上游                                                                                        | 本库选择                                              | 理由                                                                                                                                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,14 +25,17 @@
 | 渲染器生命周期        | 共享缓存，无自动清理                                                                        | 共享缓存 + 主入口自动清理（`afterAll`）               | 减少样板代码；pure 入口保留手动控制选项                                                                                                                                                                 |
 | Canary 值生成         | 每次 test × backend 随机生成（`randomCanaryValue()`）                                       | 每次 test × backend 随机生成（`randomCanaryValue()`） | 已采用上游策略，防止 WebGL2 fallback 上的 stale-kernel 误报                                                                                                                                             |
 | gpuFuzzTest 矩阵支持  | 通过 `maxColumnsPerSite` 可选支持（默认 1；3/4 用于 mat3/mat4）                             | 不支持                                                | 矩阵值输出不是 fuzz 的强用例——矩阵公式是多项式的，手工挑几个输入就能覆盖大样本会覆盖的范围。按行拆分成 `vec2`/`vec3` 的 fuzz 调用能表达同样的覆盖，同时失败信息更细粒度。仅在具体用户需求出现时重新评估 |
-| rawComputeTest 上下文 | `{ assert, renderer }`（包含 QUnit 断言对象）                                               | `{ renderer }`（调用者自行使用 Vitest 断言）          | 框架无关；调用者完全控制断言风格                                                                                                                                                                        |
+| rawComputeTest 上下文 | `{ assert, renderer }`（包含 Vitest `assert` 对象）                                         | `{ renderer }`（调用者自行使用 Vitest 断言）          | 框架无关；调用者完全控制断言风格                                                                                                                                                                        |
 | 缓冲读回辅助函数      | raw utils 中仅 `readUintBuffer` / `readIntBuffer`；float 由断言模块的内部 `readBuffer` 处理 | raw utils 中 `readUintBuffer` / `readIntBuffer`       | 与上游一致 — 两个模块都只暴露 atomic/subgroup 测试所需的整数读回。Float 断言属于 `gpuTest` 的职责                                                                                                       |
 
 **总体策略**：自主维护实现、吸收上游设计思想（canary 检测、裸
-instanceIndex 寻址、AssertWriteNode 式类型解析），不依赖深度耦合 QUnit
-的原型代码。持续监控 `test/unit/addons/tsl/gpu-test-utils.js` 和
-`test/unit/addons/tsl/gpu-raw-test-utils.js` 的提交，待上游毕业成正式
-API 后再评估切换或提供兼容层。（实测：上游原型至今演化甚微。）
+instanceIndex 寻址、AssertWriteNode 式类型解析），不依赖 three.js 内部
+测试工具。持续监控 `test/unit/src/nodes/tsl/gpu-test-utils.js` 和
+`test/unit/src/nodes/tsl/gpu-raw-test-utils.js` 的提交（已在
+[three.js PR #35323](https://github.com/mrdoob/three.js/pull/35323) 中从
+QUnit 迁移至 Vitest），待上游毕业成正式 API 后再评估切换或提供兼容层。
+（实测：上游原型至今演化甚微；PR #35323 仅将 runner 适配到 Vitest，并新增
+`disposeSharedRenderers()` 与 `test/gpu/setup.js` 清理逻辑，无公开 API 变化。）
 
 ## API 表面积最小化
 

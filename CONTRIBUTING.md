@@ -20,27 +20,28 @@ yourself or use a Vitest setup file (see the Cleanup section in README.md).
 
 ## Release process
 
-Releases are performed manually by maintainers:
+Releases are published automatically by `.github/workflows/publish.yml`
+using npm trusted publishing (OIDC) — no npm token is involved.
 
-1. Bump the version (interactively picks the release type, updates
-   `package.json`, and creates a commit):
-
-   ```bash
-   npx bumpp
-   ```
-
-2. Build and publish (`prepublishOnly` builds automatically):
+1. Finalize the changelog on `main`: rename `## [Unreleased]` in
+   `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (leave a fresh empty
+   `[Unreleased]` on top) and commit.
+2. Bump, tag, and push from `main`:
 
    ```bash
-   npm run build
-   npm publish --access public
+   npm run release   # bumpp: bumps package.json, commits, tags vX.Y.Z, pushes
    ```
 
-3. Create a git tag and push it:
+3. The tag push triggers `publish.yml`: it validates the tag (semver format,
+   matches package.json, on main, version not yet published), runs the full
+   quality gate (format, lint, typecheck, browser-mode tests), publishes to
+   npm with provenance, and creates the GitHub Release from the CHANGELOG
+   section (plus a Full Changelog compare link).
 
-   ```bash
-   git tag "v$(jq -r .version package.json)"
-   git push origin --tags
-   ```
+Notes:
 
-   For release notes, `npx changelogithub` can be used if desired.
+- Never reuse or move a published tag; bump a new version instead.
+- If a run fails after `npm publish` succeeded, re-run the failed job: the
+  workflow skips publishing and completes the GitHub Release.
+- The filename `publish.yml` is registered with npm trusted publishing
+  (`npm trust list vitest-browser-three`); renaming the file breaks publishing.

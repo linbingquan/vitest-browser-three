@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-29
+
+### Added
+
+- Exported the `Tolerance` type
+  (`number | { kind: "relative" | "absolute"; value: number }`) from both
+  `vitest-browser-three` and `vitest-browser-three/pure`. It was already
+  referenced by the public `FuzzSpec.tolerance` field but not importable on its
+  own, forcing callers to inline the union or index into `FuzzSpec`.
+
+### Changed
+
+- Dropped the removed third `count` argument from `storage()` calls (and
+  documentation examples) for three.js r188 compatibility. `storage()` now
+  takes only `(value, type)`; the buffer count is derived from the attribute.
+  The two-argument form remains compatible with `three >=0.184.0`, so the peer
+  dependency range is unchanged.
+- `eq` failure messages no longer append a meaningless `(tolerance 0)` — exact
+  equality has no tolerance. `closeAbs` / `closeRel` messages are unchanged.
+
+### Compatibility
+
+- Verified against `three@0.188.0` (r188) via browser-mode tests on both WebGPU
+  and WebGL2 backends. `tsc --noEmit` passes with `@types/three@0.188.0`.
+
+### Fixed
+
+- `closeRel` / `closeAbs` (which back `gpuTest` and both `gpuFuzzTest` tolerance
+  modes) no longer misjudge non-finite values:
+  - Exactly equal values — including same-sign `±Infinity` — are now reported as
+    equal. Previously `Infinity` vs `Infinity` failed because `Inf - Inf` is
+    `NaN`.
+  - A non-finite value is never treated as close to a _different_ value.
+    Previously the relative bound `tolerance * max(|a|, |e|, 1e-12)` itself
+    became `Infinity`, so `Infinity <= Infinity` silently accepted mismatches
+    such as `+Infinity` vs `-Infinity`, or `Infinity` vs a finite value (a false
+    pass that hid real errors).
+
+  Finite-value comparisons are unchanged.
+
+Full Changelog: [v0.0.6...v0.0.7](https://github.com/linbingquan/vitest-browser-three/compare/v0.0.6...v0.0.7)
+
 ## [0.0.6] - 2026-09-28
 
 ### Changed
@@ -207,6 +249,7 @@ Full Changelog: [v0.0.1...v0.0.2](https://github.com/linbingquan/vitest-browser-
 
 Full Changelog: [v0.0.1](https://github.com/linbingquan/vitest-browser-three/commits/v0.0.1)
 
+[0.0.7]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/linbingquan/vitest-browser-three/compare/v0.0.3...v0.0.4

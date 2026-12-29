@@ -7,7 +7,7 @@ const BACKEND_OPTIONS: Record<BackendName, { forceWebGL?: boolean }> = {
   webgl: { forceWebGL: true },
 };
 
-/** @internal Per-backend renderer caches. */
+/** @internal One backend's cache slot: its in-flight/ready init promise, or a sticky failure flag. */
 interface BackendEntry {
   promise?: Promise<WebGPURenderer>;
   failed?: boolean;
@@ -34,6 +34,8 @@ export async function getRenderer(backend: BackendName = "webgpu"): Promise<WebG
       entry.failed = true;
     });
   }
+  // `entry.failed` is the runtime guard; the `!entry.promise` clause exists only
+  // to narrow `entry.promise` to a defined value for the return below.
   if (entry.failed || !entry.promise) {
     throw new Error(
       `[vitest-browser-three] "${backend}" backend is unavailable in this environment.`,
@@ -79,6 +81,37 @@ export async function resolveAvailableBackends(
     );
   }
   return available;
+}
+
+/**
+ * @internal
+ * Run `run` against each requested backend that is available, tagging any
+ * per-backend failure with `[backend: <name>]` (append-only, so message-based
+ * assertions keep matching) and preserving the original error as `cause`.
+ * Exported for library-internal use; not part of the public API.
+ */
+export async function runOnAvailableBackends(
+  requested: readonly BackendName[],
+  context: string,
+  run: (backend: BackendName) => Promise<void>,
+): Promise<void> {
+  const available = await resolveAvailableBackends(requested, context);
+  for (const backend of available) {
+    try {
+      await run(backend);
+    } catch (error) {
+      // Tag failures with the backend so multi-backend runs are diagnosable;
+      // append only, so message-based regex assertions keep matching.
+      const suffix = `[backend: ${backend}]`;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes(suffix)) {
+        const wrapped = new Error(`${message}\n(failed on ${suffix})`);
+        wrapped.cause = error;
+        throw wrapped;
+      }
+      throw error;
+    }
+  }
 }
 
 export async function disposeRenderer(backend?: BackendName): Promise<void> {

@@ -5,7 +5,7 @@ export {
   type ExpectedValue,
   DEFAULT_TOLERANCE,
 } from "./assert.ts";
-export { gpuFuzzTest, type FuzzSpec } from "./fuzz.ts";
+export { gpuFuzzTest, type FuzzSpec, type Tolerance } from "./fuzz.ts";
 export { disposeRenderer, isBackendAvailable, type BackendName } from "./context.ts";
 export { DEFAULT_BACKENDS } from "./config.ts";
 export {

@@ -10,10 +10,11 @@
 
 ## Upstream alignment
 
-Reference upstream: three.js prototype GPU test utilities (QUnit-based), currently at:
+Reference upstream: three.js prototype GPU test utilities (Vitest-based since
+[three.js PR #35323](https://github.com/mrdoob/three.js/pull/35323)), currently at:
 
-- [`gpu-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-test-utils.js) — `gpuTest` / `gpuFuzzTest`
-- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/addons/tsl/gpu-raw-test-utils.js) — `rawComputeTest` / `readUintBuffer` / `readIntBuffer`
+- [`gpu-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/src/nodes/tsl/gpu-test-utils.js) — `gpuTest` / `gpuFuzzTest`
+- [`gpu-raw-test-utils.js`](https://github.com/mrdoob/three.js/blob/dev/test/unit/src/nodes/tsl/gpu-raw-test-utils.js) — `rawComputeTest` / `readUintBuffer` / `readIntBuffer`
 
 | Aspect                           | Upstream                                                                                                           | Our choice                                               | Rationale                                                                                                                                                                                                                                                                              |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,17 +26,19 @@ Reference upstream: three.js prototype GPU test utilities (QUnit-based), current
 | Renderer lifecycle               | Shared cache, no automatic cleanup                                                                                 | Shared cache + auto-dispose via `afterAll` in main entry | Reduces boilerplate; pure entry remains opt-in for manual control                                                                                                                                                                                                                      |
 | Canary value generation          | Random per test × backend (`randomCanaryValue()`)                                                                  | Random per test × backend (`randomCanaryValue()`)        | Adopted upstream strategy to prevent stale-kernel false positives on the WebGL2 fallback                                                                                                                                                                                               |
 | gpuFuzzTest matrix support       | Opt-in via `maxColumnsPerSite` (default 1; 3/4 for mat3/mat4)                                                      | Not supported                                            | Matrix-valued outputs are not a strong fuzz use case — matrix formulas are polynomial, so a few hand-picked inputs cover what a large sample would. Per-row `vec2`/`vec3` fuzz calls express the same coverage with finer-grained failure reporting. Revisit on specific user request. |
-| rawComputeTest context           | `{ assert, renderer }` (includes QUnit assert object)                                                              | `{ renderer }` (caller uses Vitest's `expect`)           | Framework-agnostic; caller controls assertion style                                                                                                                                                                                                                                    |
+| rawComputeTest context           | `{ assert, renderer }` (includes Vitest `assert` object)                                                           | `{ renderer }` (caller uses Vitest's `expect`)           | Framework-agnostic; caller controls assertion style                                                                                                                                                                                                                                    |
 | Buffer readback helpers          | `readUintBuffer` / `readIntBuffer` in raw utils; float handled by an internal `readBuffer` in the assertion module | `readUintBuffer` / `readIntBuffer` in raw utils          | Aligned with upstream — both modules expose only the integer readback needed by atomic/subgroup tests. Float assertions belong to `gpuTest`.                                                                                                                                           |
 
 **Overall strategy**: maintain our own implementation, absorb upstream design
 ideas (canary detection, bare-instanceIndex addressing, AssertWriteNode-style
-type resolution), and do not depend on prototype code deeply coupled to QUnit.
-We monitor commits touching `test/unit/addons/tsl/gpu-test-utils.js` and
-`test/unit/addons/tsl/gpu-raw-test-utils.js`, and will re-evaluate switching
-or providing a compatibility layer once the upstream graduates into an
-official API. (Empirically, the upstream prototype has had minimal
-evolution so far.)
+type resolution), and do not depend on three.js's internal test utilities.
+We monitor commits touching `test/unit/src/nodes/tsl/gpu-test-utils.js` and
+`test/unit/src/nodes/tsl/gpu-raw-test-utils.js` (migrated from QUnit to Vitest
+in [three.js PR #35323](https://github.com/mrdoob/three.js/pull/35323)), and
+will re-evaluate switching or providing a compatibility layer once the upstream
+graduates into an official API. (Empirically, the upstream prototype has had
+minimal evolution: PR #35323 only adapted the runner to Vitest and added
+`disposeSharedRenderers()` with `test/gpu/setup.js` cleanup — no public API change.)
 
 ## API surface minimalism
 

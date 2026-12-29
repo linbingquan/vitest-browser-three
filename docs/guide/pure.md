@@ -144,7 +144,7 @@ import { storage, Fn, uint } from "three/tsl";
 it("atomic counter via rawComputeTest", async () => {
   await rawComputeTest("atomic add", { backend: "webgpu" }, async ({ renderer }) => {
     // Create an integer storage buffer
-    const buffer = storage(new Uint32Array([0]), "uint", 0);
+    const buffer = storage(new Uint32Array([0]), "uint");
 
     // Build a kernel that increments the counter
     const kernel = Fn(() => {
@@ -196,6 +196,7 @@ import type {
   GPURunOptions,
   ExpectedValue,
   FuzzSpec,
+  Tolerance,
   RawComputeTestOptions,
   RawComputeTestContext,
   BackendName,

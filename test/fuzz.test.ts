@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Node } from "three/webgpu";
-import { cos, sin, vec2 } from "three/tsl";
+import { cos, sin, vec2, vec3, vec4 } from "three/tsl";
 import { gpuFuzzTest, type FuzzSpec } from "../src/index.ts";
 import { DEFAULT_BACKENDS } from "../src/config.ts";
 
@@ -138,5 +138,64 @@ describe("tolerance resolution", () => {
         tolerance: { kind: "ulps", value: 1e-3 },
       } as unknown as FuzzSpec),
     ).rejects.toThrow(/'kind' must be "relative" or "absolute"/);
+  });
+});
+
+describe("CPU padding matches TSL toVec4", () => {
+  // padExpected (CPU) must mirror node.toVec4() (GPU): scalar broadcasts all
+  // four components; vec2 pads z=0, w=1; vec3 pads w=1; vec4 is identity.
+  // Each case returns a short CPU reference, so a drift in the padding shows
+  // up as a mismatch on the padded (z/w) components.
+  const instances = 8;
+  const input = (i: number) => 1 + i;
+
+  it("scalar (number) broadcasts to all four components", async () => {
+    await gpuFuzzTest("pad-scalar-number", {
+      instances,
+      input,
+      test: (x) => x.add(1),
+      expected: (x) => x + 1,
+      backends: DEFAULT_BACKENDS,
+    });
+  });
+
+  it("length-1 array broadcasts (separate padExpected branch)", async () => {
+    await gpuFuzzTest("pad-scalar-array", {
+      instances,
+      input,
+      test: (x) => x.add(1),
+      expected: (x) => [x + 1],
+      backends: DEFAULT_BACKENDS,
+    });
+  });
+
+  it("vec2 pads z=0, w=1", async () => {
+    await gpuFuzzTest("pad-vec2", {
+      instances,
+      input,
+      test: (x) => vec2(x, x.mul(2)),
+      expected: (x) => [x, 2 * x],
+      backends: DEFAULT_BACKENDS,
+    });
+  });
+
+  it("vec3 pads w=1", async () => {
+    await gpuFuzzTest("pad-vec3", {
+      instances,
+      input,
+      test: (x) => vec3(x, x.mul(2), x.mul(3)),
+      expected: (x) => [x, 2 * x, 3 * x],
+      backends: DEFAULT_BACKENDS,
+    });
+  });
+
+  it("vec4 is identity (no padding)", async () => {
+    await gpuFuzzTest("pad-vec4", {
+      instances,
+      input,
+      test: (x) => vec4(x, x.mul(2), x.mul(3), x.mul(4)),
+      expected: (x) => [x, 2 * x, 3 * x, 4 * x],
+      backends: DEFAULT_BACKENDS,
+    });
   });
 });
