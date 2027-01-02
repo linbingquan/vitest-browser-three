@@ -22,68 +22,209 @@ type DebugWithShaderError = {
   onShaderError?: ((...args: unknown[]) => void) | null;
 };
 
-export function captureShaderErrors(renderer: WebGPURenderer): ShaderErrorCapture {
-  const diagnostics: string[] = [];
-  const seen = new Set<string>();
-  const push = (text: string) => {
-    const trimmed = text.trim();
-    if (trimmed && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      diagnostics.push(trimmed);
-    }
-  };
+type ConsoleErrorFn = (...args: unknown[]) => void;
+type ShaderErrorHandler = (...args: unknown[]) => void;
 
+interface CaptureState {
+  diagnostics: string[];
+  seen: Set<string>;
+  push: (text: string) => void;
+  finished?: Promise<string>;
+}
+
+interface RendererHookState {
+  previous: ShaderErrorHandler | null;
+  wrapper: ShaderErrorHandler;
+  captures: Set<CaptureState>;
+}
+
+const activeCaptures = new Set<CaptureState>();
+const rendererHooks = new WeakMap<WebGPURenderer, RendererHookState>();
+// Captured at module evaluation so test runners that install fake timers do not
+// prevent the diagnostic flush loop from yielding.
+const nativeSetTimeout: typeof setTimeout = globalThis.setTimeout;
+
+let originalConsoleError: ConsoleErrorFn | null = null;
+let installedConsoleError: ConsoleErrorFn | null = null;
+
+const SHADER_ERROR_PATTERN =
+  /shader error|WGSL|GPUValidationError|pipeline creation failed|error while parsing/i;
+
+function formatConsoleError(args: unknown[]): string {
+  return args.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(" ");
+}
+
+function installConsoleHook(state: CaptureState): void {
+  activeCaptures.add(state);
+  if (installedConsoleError !== null) return;
+
+  originalConsoleError = console.error;
+  const delegate = originalConsoleError;
+  const wrapper: ConsoleErrorFn = (...args) => {
+    const text = formatConsoleError(args);
+    if (SHADER_ERROR_PATTERN.test(text)) {
+      for (const capture of activeCaptures) capture.push(text);
+    }
+    delegate(...args);
+  };
+  installedConsoleError = wrapper;
+  console.error = wrapper;
+}
+
+function removeConsoleHook(state: CaptureState): void {
+  activeCaptures.delete(state);
+  if (activeCaptures.size > 0 || installedConsoleError === null) return;
+
+  if (console.error === installedConsoleError) {
+    console.error = originalConsoleError ?? console.error;
+  }
+  installedConsoleError = null;
+  originalConsoleError = null;
+}
+
+function readWebGLShaderDetail(args: unknown[]): string {
+  const [gl, program, vertexShader, fragmentShader] = args as [
+    WebGL2RenderingContext | undefined,
+    WebGLProgram | undefined,
+    WebGLShader | undefined,
+    WebGLShader | undefined,
+  ];
+  if (!gl || !program) return "program failed to link";
+
+  const detail = [
+    gl.getProgramInfoLog(program),
+    vertexShader ? gl.getShaderInfoLog(vertexShader) : null,
+    fragmentShader ? gl.getShaderInfoLog(fragmentShader) : null,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+  return detail || "program failed to link";
+}
+
+function installRendererHook(renderer: WebGPURenderer, state: CaptureState): void {
   const debug = renderer.debug as DebugWithShaderError;
-  const previousOnShaderError = debug.onShaderError ?? null;
-  const originalConsoleError = console.error;
+  let hook = rendererHooks.get(renderer);
+  if (hook === undefined) {
+    const previous = debug.onShaderError ?? null;
+    const wrapper: ShaderErrorHandler = (...args) => {
+      const detail = readWebGLShaderDetail(args);
+      const current = rendererHooks.get(renderer);
+      if (current !== undefined) {
+        for (const capture of current.captures) {
+          capture.push(`WebGL2 shader error: ${detail}`);
+        }
+      }
+      if (typeof previous === "function") {
+        previous.apply(debug, args);
+      } else {
+        // Preserve three.js's default console reporting for interactive debugging.
+        (originalConsoleError ?? console.error)(`THREE.WebGLProgram: Shader Error\n${detail}`);
+      }
+    };
+    hook = { previous, wrapper, captures: new Set() };
+    rendererHooks.set(renderer, hook);
+    debug.onShaderError = wrapper;
+  }
+  hook.captures.add(state);
+}
 
-  debug.onShaderError = (...args: unknown[]) => {
-    const [gl, program, vertexShader, fragmentShader] = args as [
-      WebGL2RenderingContext,
-      WebGLProgram,
-      WebGLShader,
-      WebGLShader,
-    ];
-    const detail = [
-      gl.getProgramInfoLog(program),
-      gl.getShaderInfoLog(vertexShader),
-      gl.getShaderInfoLog(fragmentShader),
-    ]
-      .filter(Boolean)
-      .join("\n")
-      .trim();
-    push(`WebGL2 shader error: ${detail || "program failed to link"}`);
-    // Preserve three.js's default console reporting for interactive debugging.
-    originalConsoleError(`THREE.WebGLProgram: Shader Error\n${detail}`);
+function removeRendererHook(renderer: WebGPURenderer, state: CaptureState): void {
+  const hook = rendererHooks.get(renderer);
+  if (hook === undefined) return;
+
+  hook.captures.delete(state);
+  if (hook.captures.size > 0) return;
+
+  rendererHooks.delete(renderer);
+  const debug = renderer.debug as DebugWithShaderError;
+  if (debug.onShaderError === hook.wrapper) {
+    debug.onShaderError = hook.previous;
+  }
+}
+
+function nextEventLoopTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    nativeSetTimeout.call(globalThis, resolve, 0);
+  });
+}
+
+/**
+ * WebGPU validation/compilation diagnostics arrive after `computeAsync()`
+ * resolves, through three.js's async chain:
+ * `device.popErrorScope().then(...) -> await module.getCompilationInfo() -> console.error`.
+ * Wait for the GPU queue (when available) and then drain a few event-loop turns
+ * instead of relying on a single `setTimeout(0)`.
+ */
+async function waitForPendingDiagnostics(
+  renderer: WebGPURenderer,
+  state: CaptureState,
+): Promise<void> {
+  const backend = renderer.backend as unknown as {
+    device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } };
   };
-
-  console.error = (...args: unknown[]) => {
-    const text = args.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(" ");
-    if (
-      /shader error|WGSL|GPUValidationError|pipeline creation failed|error while parsing/i.test(
-        text,
-      )
-    ) {
-      push(text);
+  const queue = backend?.device?.queue;
+  if (typeof queue?.onSubmittedWorkDone === "function") {
+    try {
+      await queue.onSubmittedWorkDone();
+    } catch {
+      // Queue may already be invalid; still drain event-loop turns below.
     }
-    originalConsoleError(...args);
+  }
+
+  const MAX_TURNS = 8;
+  let turns = 0;
+  let stableTurns = 0;
+  let lastCount = 0;
+  while (turns < MAX_TURNS) {
+    await nextEventLoopTurn();
+    turns++;
+    const count = state.diagnostics.length;
+    if (count > lastCount) {
+      lastCount = count;
+      stableTurns = 0;
+    } else if (count > 0) {
+      stableTurns++;
+    }
+    if (count === 0) {
+      if (turns >= 4) break;
+    } else if (turns >= 2 && stableTurns >= 2) {
+      break;
+    }
+  }
+}
+
+export function captureShaderErrors(renderer: WebGPURenderer): ShaderErrorCapture {
+  const state: CaptureState = {
+    diagnostics: [],
+    seen: new Set<string>(),
+    push: (text: string) => {
+      const trimmed = text.trim();
+      if (trimmed && !state.seen.has(trimmed)) {
+        state.seen.add(trimmed);
+        state.diagnostics.push(trimmed);
+      }
+    },
   };
 
-  let finished: Promise<string> | undefined;
+  installConsoleHook(state);
+  installRendererHook(renderer, state);
+
   return {
-    diagnostics,
+    diagnostics: state.diagnostics,
     finish: () => {
-      if (!finished) {
-        finished = (async () => {
-          // WebGPU validation errors are delivered asynchronously after
-          // computeAsync() resolves; give those callbacks a turn to flush.
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          debug.onShaderError = previousOnShaderError;
-          console.error = originalConsoleError;
-          return diagnostics.join("\n");
+      if (!state.finished) {
+        state.finished = (async () => {
+          try {
+            await waitForPendingDiagnostics(renderer, state);
+            return state.diagnostics.join("\n");
+          } finally {
+            removeRendererHook(renderer, state);
+            removeConsoleHook(state);
+          }
         })();
       }
-      return finished;
+      return state.finished;
     },
   };
 }

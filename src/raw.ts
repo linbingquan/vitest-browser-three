@@ -137,16 +137,24 @@ export async function rawComputeTest(
   // shader diagnostics and reject instead of letting the callback silently
   // assert against stale/zero data.
   const capture = captureShaderErrors(renderer);
+  let diagnostics: string;
   try {
     await fn({ renderer });
-    const diagnostics = await capture.finish();
+    diagnostics = await capture.finish();
+  } catch (error) {
+    diagnostics = await capture.finish();
     if (diagnostics) {
       throw new Error(
         `[vitest-browser-three] rawComputeTest "${name}": shader compilation failed:\n${diagnostics}`,
+        { cause: error },
       );
     }
-  } finally {
-    await capture.finish();
+    throw error;
+  }
+  if (diagnostics) {
+    throw new Error(
+      `[vitest-browser-three] rawComputeTest "${name}": shader compilation failed:\n${diagnostics}`,
+    );
   }
 }
 

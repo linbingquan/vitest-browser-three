@@ -57,11 +57,15 @@ export interface GPURunOptions {
   backends?: readonly BackendName[];
 }
 
-interface BackendResult {
-  failures: string[];
+interface FailureEntry {
+  id: number;
+  line: string;
   dump: string;
   hint: string;
-  kinds: StorageKind[];
+}
+
+interface BackendResult {
+  failures: FailureEntry[];
 }
 
 /** Canary failure carrying the resolved storage kinds for WebGL2 recovery. */
@@ -100,18 +104,14 @@ export async function runBackend(
       results.push(await executeBackend(name, fn, maxAssertions, backend, kind));
     }
     result = {
-      failures: results.flatMap((r) => r.failures),
-      dump: results
-        .map((r) => r.dump)
-        .filter(Boolean)
-        .join("\n"),
-      hint: results.map((r) => r.hint).find(Boolean) ?? "",
-      kinds: error.kinds,
+      failures: results.flatMap((r) => r.failures).sort((a, b) => a.id - b.id),
     };
   }
-  if (result.failures.length > 0) {
+  const failures = result.failures.slice().sort((a, b) => a.id - b.id);
+  if (failures.length > 0) {
+    const hint = failures.map((failure) => failure.hint).find(Boolean) ?? "";
     throw new Error(
-      `gpuTest "${name}" failed:\n${result.failures.map((f) => `  - ${f}`).join("\n")}\n\n${result.dump}${result.hint}`,
+      `gpuTest "${name}" failed:\n${failures.map((failure) => `  - ${failure.line}`).join("\n")}\n\n${failures.map((failure) => failure.dump).join("\n")}${hint}`,
     );
   }
 }
@@ -340,50 +340,26 @@ async function executeBackend(
     return { actual, expected };
   };
 
-  const failures: string[] = [];
-  const failedIds: number[] = [];
+  const failures: FailureEntry[] = [];
   nodes.forEach((node, id) => {
     if (kindFilter !== undefined && node.resolvedStorageKind !== kindFilter) return;
     const { actual, expected } = collectNode(node);
     const label = node.message || `${name} #${id}`;
     const results = compareComponents(actual, expected, node.kind, node.tolerance);
-    for (const d of results) {
-      if (!d.ok) {
-        failures.push(describeFailure(node.kind, node.tolerance, d, label));
-        failedIds.push(id);
-        break; // one line per failing assertion
-      }
-    }
+    const failed = results.find((result) => !result.ok);
+    if (failed === undefined) return;
+    failures.push({
+      id,
+      line: describeFailure(node.kind, node.tolerance, failed, label),
+      dump: [
+        `assertion #${id}${node.message ? ` (${node.message})` : ""} [${node.resolvedType}]`,
+        `  actual  : (${actual.map(formatFloat).join(", ")})`,
+        `  expected: (${expected.map(formatFloat).join(", ")})`,
+      ].join("\n"),
+      hint: transposeHint(node.resolvedType, actual, expected, node.kind, node.tolerance),
+    });
   });
-
-  if (failures.length > 0) {
-    const dump = failedIds
-      .map((id) => {
-        const node = nodes[id];
-        const { actual, expected } = collectNode(node);
-        return [
-          `assertion #${id}${node.message ? ` (${node.message})` : ""} [${node.resolvedType}]`,
-          `  actual  : (${actual.map(formatFloat).join(", ")})`,
-          `  expected: (${expected.map(formatFloat).join(", ")})`,
-        ].join("\n");
-      })
-      .join("\n");
-    const hint =
-      failedIds
-        .map((id) => {
-          const node = nodes[id];
-          const { actual, expected } = collectNode(node);
-          return transposeHint(node.resolvedType, actual, expected, node.kind, node.tolerance);
-        })
-        .find(Boolean) ?? "";
-    return {
-      failures,
-      dump,
-      hint,
-      kinds: [...usedKinds],
-    };
-  }
-  return { failures: [], dump: "", hint: "", kinds: [...usedKinds] };
+  return { failures };
 }
 
 /**

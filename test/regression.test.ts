@@ -12,6 +12,7 @@ import {
   mat4,
   Fn,
   instancedArray,
+  instanceIndex,
   atomicAdd,
 } from "three/tsl";
 import { Matrix4, StorageInstancedBufferAttribute } from "three/webgpu";
@@ -21,8 +22,12 @@ import {
   rawComputeTest,
   disposeRenderer,
   isBackendAvailable,
+  readIntBuffer,
   readUintBuffer,
 } from "../src/index.ts";
+import { captureShaderErrors } from "../src/shader-errors.ts";
+
+const webgpuAvailable = await isBackendAvailable("webgpu");
 
 describe("black-box regression findings", () => {
   it("async gpuTest callback must not silently drop assertions", async () => {
@@ -325,6 +330,16 @@ describe("published-package black-box regression findings", () => {
         { backends: ["webgl"] },
       ),
     ).rejects.toThrow(/16777218/);
+
+    await gpuTest(
+      "mixed-float-int-uint",
+      ({ eq }) => {
+        eq(float(1.5), float(1.5));
+        eq(int(16777217), int(16777217));
+        eq(uint(16777217), uint(16777217));
+      },
+      { backends: ["webgl"] },
+    );
   });
 
   it("rawComputeTest must report shader compile errors instead of silently passing", async () => {
@@ -340,12 +355,81 @@ describe("published-package black-box regression findings", () => {
     ).rejects.toThrow(/shader error|compile|atomic/i);
   });
 
+  it("rawComputeTest preserves shader diagnostics when the callback assertion fails", async () => {
+    await expect(
+      rawComputeTest("gl-atomic-callback-assert", { backend: "webgl" }, async ({ renderer }) => {
+        const counter = instancedArray(1, "uint").toAtomic();
+        const kernel = Fn(() => {
+          atomicAdd(counter.element(uint(0)), uint(1));
+        })().compute(64, [8]);
+        await renderer.computeAsync(kernel);
+        const data = await readUintBuffer(renderer, counter.value);
+        expect(data[0]).toBe(64);
+      }),
+    ).rejects.toThrow(/shader compilation failed[\s\S]*(shader error|atomic)/i);
+  });
+
+  it.skipIf(!webgpuAvailable)(
+    "rawComputeTest must report WebGPU shader compilation errors",
+    async () => {
+      await expect(
+        rawComputeTest("webgpu-nan-shader-error", { backend: "webgpu" }, async ({ renderer }) => {
+          const out = instancedArray(1, "float");
+          const kernel = Fn(() => {
+            out.element(instanceIndex).assign(float(Number.NaN).add(1));
+          })().compute(1);
+          await renderer.computeAsync(kernel);
+        }),
+      ).rejects.toThrow(/shader (compilation|error)|WGSL|pipeline/i);
+    },
+  );
+
   it("readback helper must give an actionable hint for raw TypedArray arguments", async () => {
     await rawComputeTest("typed-array-hint", { backend: "webgpu" }, async ({ renderer }) => {
       await expect(readUintBuffer(renderer, new Uint32Array([1]) as any)).rejects.toThrow(
         /instancedArray/,
       );
+      await expect(readIntBuffer(renderer, new Int32Array([1]) as any)).rejects.toThrow(
+        /instancedArray\(count, "int"\)/,
+      );
     });
+  });
+
+  it("shader error capture restores hooks for overlapping captures", async () => {
+    const originalConsoleError = console.error;
+    const debug: { onShaderError?: ((...args: unknown[]) => void) | null } = {
+      onShaderError: null,
+    };
+    const renderer = {
+      debug,
+      backend: {},
+    } as unknown as Parameters<typeof captureShaderErrors>[0];
+
+    const first = captureShaderErrors(renderer);
+    const second = captureShaderErrors(renderer);
+    console.error("shader error: overlap test");
+    await first.finish();
+    expect(console.error).not.toBe(originalConsoleError);
+    await second.finish();
+    expect(console.error).toBe(originalConsoleError);
+    expect(debug.onShaderError).toBeNull();
+  });
+
+  it("shader error capture waits for asynchronously delivered diagnostics", async () => {
+    const debug: { onShaderError?: ((...args: unknown[]) => void) | null } = {
+      onShaderError: null,
+    };
+    const renderer = {
+      debug,
+      backend: {},
+    } as unknown as Parameters<typeof captureShaderErrors>[0];
+    const capture = captureShaderErrors(renderer);
+    setTimeout(() => {
+      console.error("WebGPURenderer: Async compute pipeline creation failed: WGSL invalid");
+    }, 0);
+    const diagnostics = await capture.finish();
+    expect(diagnostics).toMatch(/pipeline creation failed.*WGSL/i);
+    expect(debug.onShaderError).toBeNull();
   });
 
   it("documented maxAssertions counts assertions, not matrix rows", async () => {

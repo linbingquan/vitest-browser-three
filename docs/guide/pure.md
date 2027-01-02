@@ -139,7 +139,7 @@ memory, or integer buffers.
 ```ts
 import { it, expect } from "vitest";
 import { rawComputeTest, readUintBuffer } from "vitest-browser-three/pure";
-import { storage, Fn, uint } from "three/tsl";
+import { Fn, uint, instancedArray, instanceIndex } from "three/tsl";
 
 it("atomic counter via rawComputeTest", async () => {
   await rawComputeTest("atomic add", { backend: "webgpu" }, async ({ renderer }) => {

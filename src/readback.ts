@@ -48,8 +48,22 @@ export async function readBufferAs<T extends TypedArray>(
   // fails with a clear message instead of a cryptic backend error.
   if (!(buffer instanceof StorageInstancedBufferAttribute)) {
     const got = buffer == null ? String(buffer) : (buffer.constructor?.name ?? typeof buffer);
-    const hint = ArrayBuffer.isView(buffer)
-      ? ` A raw TypedArray is not a storage attribute; create one with instancedArray(count, "uint") or storage(new StorageInstancedBufferAttribute(array, itemSize), "uint", count) and pass its .value.`
+    const view: unknown = buffer;
+    const ctor: unknown = TypedArrayConstructor;
+    const storageType =
+      ctor === Int32Array
+        ? "int"
+        : ctor === Uint32Array
+          ? "uint"
+          : ctor === Float32Array
+            ? "float"
+            : null;
+    const createHint =
+      storageType === null
+        ? `instancedArray(count, type) or storage(new StorageInstancedBufferAttribute(array, itemSize), type, count)`
+        : `instancedArray(count, "${storageType}") or storage(new StorageInstancedBufferAttribute(array, itemSize), "${storageType}", count)`;
+    const hint = ArrayBuffer.isView(view)
+      ? ` A raw ${view instanceof DataView ? "DataView" : "TypedArray"} is not a storage attribute; create one with ${createHint} and pass its .value.`
       : " Pass the StorageInstancedBufferAttribute (node.value), not the TSL node or a plain BufferAttribute.";
     throw new Error(
       `[vitest-browser-three] readBufferAs requires a StorageInstancedBufferAttribute, got ${got}.${hint}`,
