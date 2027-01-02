@@ -17,6 +17,7 @@ import { cpuToNode, isNode, type StorageKind } from "./convert.ts";
 import { AssertionNode } from "./assertion-node.ts";
 import { formatFloat } from "./format.ts";
 import { captureShaderErrors } from "../shader-errors.ts";
+import { formatCanaryMismatch } from "../canary.ts";
 
 /** Anything an assertion can compare against: a TSL node or a CPU-side constant. */
 export type ExpectedValue = Node | number | number[] | TypedArray;
@@ -50,8 +51,8 @@ export interface GPURunOptions {
    */
   maxAssertions?: number;
   /**
-   * Backends to run this suite against. Defaults to the harness default,
-   * or `['webgpu', 'webgl']`. Unavailable backends are soft-skipped with a
+   * Backends to run this suite against. Defaults to `DEFAULT_BACKENDS`
+   * (`['webgpu', 'webgl']`). Unavailable backends are soft-skipped with a
    * warning; if none are available the test fails.
    */
   backends?: readonly BackendName[];
@@ -66,6 +67,43 @@ interface FailureEntry {
 
 interface BackendResult {
   failures: FailureEntry[];
+}
+
+type StorageTypeName = "vec4" | "ivec4" | "uvec4";
+
+/**
+ * CPU-side buffers plus lazily-created storage nodes for one component family.
+ * Keeping all per-kind state together lets readback and kernel writing switch
+ * on the family in one place instead of repeating float/int/uint branches.
+ */
+interface StorageFamily {
+  storageType: StorageTypeName;
+  actualBuffer: StorageInstancedBufferAttribute;
+  expectedBuffer: StorageInstancedBufferAttribute;
+  actualStorage?: StorageBufferNode<StorageTypeName>;
+  expectedStorage?: StorageBufferNode<StorageTypeName>;
+}
+
+const STORAGE_KINDS: readonly StorageKind[] = ["float", "int", "uint"];
+
+/** Allocate the CPU-side actual/expected pair for every storage family. */
+function createStorageFamilies(totalRows: number): Record<StorageKind, StorageFamily> {
+  const length = totalRows * 4;
+  const make = (
+    storageType: StorageTypeName,
+    array: (length: number) => TypedArray,
+  ): StorageFamily => ({
+    storageType,
+    actualBuffer: new StorageInstancedBufferAttribute(array(length), 4),
+    expectedBuffer: new StorageInstancedBufferAttribute(array(length), 4),
+  });
+  return {
+    float: make("vec4", (n) => new Float32Array(n)),
+    // int/uint assertions need exact 32-bit integer storage; routing them
+    // through Float32Array would silently collapse distinct values above 2^24.
+    int: make("ivec4", (n) => new Int32Array(n)),
+    uint: make("uvec4", (n) => new Uint32Array(n)),
+  };
 }
 
 /** Canary failure carrying the resolved storage kinds for WebGL2 recovery. */
@@ -126,34 +164,27 @@ async function executeBackend(
   const totalRows = maxAssertions * MAX_COLUMNS;
   const canaryRow = totalRows - 1;
   const maxUsableAssertions = maxAssertions - 1;
+  const families = createStorageFamilies(totalRows);
 
-  const actualBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  const expectedBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  // Always pass the element count explicitly: three r0.184-r0.187's WebGL2
-  // fallback registers duplicate transform-feedback varyings for storage nodes
-  // created without a count. r0.188 fixed that upstream, and the explicit count
-  // is valid on all supported versions.
-  const actualStorage = storageWithCount(actualBuffer, "vec4", totalRows);
-  // Created lazily on the first float assertion: an unused storage node breaks
-  // backend buffer registration on three r0.185, so an int/uint-only test must
-  // not create expectedStorage for the untouched float expected buffer.
-  let expectedStorage: StorageBufferNode<"vec4"> | undefined;
-
-  // int/uint assertions need exact 32-bit integer storage; routing them
-  // through Float32Array would silently collapse distinct values above 2^24.
-  // Storage nodes are created lazily only when an assertion actually uses that
-  // component family: unused storage nodes break buffer registration on
-  // three r0.185.
-  const actualIntBuffer = new StorageInstancedBufferAttribute(new Int32Array(totalRows * 4), 4);
-  const expectedIntBuffer = new StorageInstancedBufferAttribute(new Int32Array(totalRows * 4), 4);
-  const actualUintBuffer = new StorageInstancedBufferAttribute(new Uint32Array(totalRows * 4), 4);
-  const expectedUintBuffer = new StorageInstancedBufferAttribute(new Uint32Array(totalRows * 4), 4);
-  let actualIntStorage: StorageBufferNode<"ivec4"> | undefined;
-  let expectedIntStorage: StorageBufferNode<"ivec4"> | undefined;
-  let actualUintStorage: StorageBufferNode<"uvec4"> | undefined;
-  let expectedUintStorage: StorageBufferNode<"uvec4"> | undefined;
+  // The canary is written to the float actual buffer on every dispatch, so
+  // that storage node is always used. All other storage nodes are created
+  // lazily on first use: an unused storage node breaks buffer registration on
+  // three r0.185 (see storage.ts / docs/DECISIONS.md).
+  const canaryStorage = storageWithCount(
+    families.float.actualBuffer,
+    families.float.storageType,
+    totalRows,
+  );
+  families.float.actualStorage = canaryStorage;
 
   const renderer = await getRenderer(backend);
+
+  const readFamily = (kind: StorageKind, buffer: StorageInstancedBufferAttribute) =>
+    kind === "int"
+      ? readBufferAs(renderer, buffer, Int32Array)
+      : kind === "uint"
+        ? readBufferAs(renderer, buffer, Uint32Array)
+        : readStorage(renderer, buffer);
 
   // Generated once per test × backend invocation, outside the Fn() callback
   // (which may rebuild more than once) so every rebuild embeds the same
@@ -184,21 +215,19 @@ async function executeBackend(
       const writeColumn = (c: number, actualVec4: Node, expectedVec4: Node, kind: StorageKind) => {
         if (kindFilter !== undefined && kind !== kindFilter) return;
         If(instanceIndex.equal(baseRow + c), () => {
-          if (kind === "int") {
-            actualIntStorage ??= storageWithCount(actualIntBuffer, "ivec4", totalRows);
-            expectedIntStorage ??= storageWithCount(expectedIntBuffer, "ivec4", totalRows);
-            actualIntStorage.element(instanceIndex).assign(actualVec4);
-            expectedIntStorage.element(instanceIndex).assign(expectedVec4);
-          } else if (kind === "uint") {
-            actualUintStorage ??= storageWithCount(actualUintBuffer, "uvec4", totalRows);
-            expectedUintStorage ??= storageWithCount(expectedUintBuffer, "uvec4", totalRows);
-            actualUintStorage.element(instanceIndex).assign(actualVec4);
-            expectedUintStorage.element(instanceIndex).assign(expectedVec4);
-          } else {
-            expectedStorage ??= storageWithCount(expectedBuffer, "vec4", totalRows);
-            actualStorage.element(instanceIndex).assign(actualVec4);
-            expectedStorage.element(instanceIndex).assign(expectedVec4);
-          }
+          const family = families[kind];
+          family.actualStorage ??= storageWithCount(
+            family.actualBuffer,
+            family.storageType,
+            totalRows,
+          );
+          family.expectedStorage ??= storageWithCount(
+            family.expectedBuffer,
+            family.storageType,
+            totalRows,
+          );
+          family.actualStorage.element(instanceIndex).assign(actualVec4);
+          family.expectedStorage.element(instanceIndex).assign(expectedVec4);
         });
       };
 
@@ -246,7 +275,7 @@ async function executeBackend(
     nodes.length = 0;
 
     If(instanceIndex.equal(canaryRow), () => {
-      actualStorage.element(instanceIndex).assign(vec4(canaryValue, 0, 0, 0));
+      canaryStorage.element(instanceIndex).assign(vec4(canaryValue, 0, 0, 0));
     });
 
     const result = fn(assertAPI);
@@ -262,32 +291,31 @@ async function executeBackend(
   })().compute(totalRows);
 
   const capture = captureShaderErrors(renderer);
-  let actualData: Float32Array;
+  let actualFloat: Float32Array;
+  let canaryPassed = false;
   try {
     await renderer.computeAsync(kernel);
 
     // WebGL2 storage buffers are effectively single-read: read each buffer once
     // and share the arrays between the canary check and the comparisons.
-    actualData = await readStorage(renderer, actualBuffer);
+    actualFloat = await readStorage(renderer, families.float.actualBuffer);
 
-    const allKinds = [...new Set(nodes.map((node) => node.resolvedStorageKind))];
-    const canaryActual = actualData[canaryRow * 4];
+    const canaryActual = actualFloat[canaryRow * 4];
     if (canaryActual !== canaryValue) {
       const diagnostics = await capture.finish();
       throw new CanaryFailure(
-        `gpuTest "${name}": the compute kernel never ran (canary mismatch — got ${formatFloat(canaryActual)}, expected ${formatFloat(canaryValue)}). ` +
-          `This usually means the shader failed to build (invalid WGSL, e.g. a NaN or otherwise malformed literal reaching generated shader source) ` +
-          `and the failure was only reported asynchronously — check the browser console for the underlying GPU compile error. ` +
-          `Without the canary, every assertion would have silently compared a never-written 0 against a never-written 0 and passed.` +
-          (diagnostics ? `\n\nUnderlying shader diagnostics:\n${diagnostics}` : ""),
-        allKinds,
+        formatCanaryMismatch(`gpuTest "${name}"`, canaryActual, canaryValue, diagnostics),
+        [...new Set(nodes.map((node) => node.resolvedStorageKind))],
       );
     }
+    canaryPassed = true;
   } finally {
-    await capture.finish();
+    // A matching canary proves the kernel ran, so there are no pending shader
+    // diagnostics to wait for on the success path.
+    await capture.finish({ waitForDiagnostics: !canaryPassed });
   }
 
-  // Check BEFORE reading expectedStorage: with zero assertions it is never
+  // Check BEFORE reading expected buffers: with zero assertions none are
   // written by the kernel, and reading an unwritten storage buffer trips
   // three r0.185's "reading 'size'" backend error.
   if (nodes.length === 0) {
@@ -295,41 +323,32 @@ async function executeBackend(
   }
 
   // Read each buffer at most once (WebGL2 storage buffers are single-read),
-  // and only read integer buffers when an assertion actually used them.
+  // and only read buffers whose kind an assertion actually used.
   const usedKinds = new Set(
     nodes
       .filter((node) => kindFilter === undefined || node.resolvedStorageKind === kindFilter)
       .map((node) => node.resolvedStorageKind),
   );
-  // expectedBuffer is written only by float assertions; reading an untouched
-  // storage buffer trips three r0.185's "reading 'size'" backend error.
-  const expectedFloat = usedKinds.has("float") ? await readStorage(renderer, expectedBuffer) : null;
-  const actualInt = usedKinds.has("int")
-    ? await readBufferAs(renderer, actualIntBuffer, Int32Array)
-    : null;
-  const expectedInt = usedKinds.has("int")
-    ? await readBufferAs(renderer, expectedIntBuffer, Int32Array)
-    : null;
-  const actualUint = usedKinds.has("uint")
-    ? await readBufferAs(renderer, actualUintBuffer, Uint32Array)
-    : null;
-  const expectedUint = usedKinds.has("uint")
-    ? await readBufferAs(renderer, expectedUintBuffer, Uint32Array)
-    : null;
+  const actualByKind = new Map<StorageKind, TypedArray>();
+  const expectedByKind = new Map<StorageKind, TypedArray>();
+  for (const kind of STORAGE_KINDS) {
+    if (!usedKinds.has(kind)) continue;
+    const family = families[kind];
+    actualByKind.set(
+      kind,
+      kind === "float" ? actualFloat : await readFamily(kind, family.actualBuffer),
+    );
+    expectedByKind.set(kind, await readFamily(kind, family.expectedBuffer));
+  }
 
   const collectNode = (node: AssertionNode) => {
-    const aData =
-      node.resolvedStorageKind === "int"
-        ? actualInt!
-        : node.resolvedStorageKind === "uint"
-          ? actualUint!
-          : actualData;
-    const eData =
-      node.resolvedStorageKind === "int"
-        ? expectedInt!
-        : node.resolvedStorageKind === "uint"
-          ? expectedUint!
-          : expectedFloat!;
+    const aData = actualByKind.get(node.resolvedStorageKind);
+    const eData = expectedByKind.get(node.resolvedStorageKind);
+    if (aData === undefined || eData === undefined) {
+      throw new Error(
+        `gpuTest "${name}": missing readback data for storage kind "${node.resolvedStorageKind}".`,
+      );
+    }
     const actual: number[] = [];
     const expected: number[] = [];
     for (let c = 0; c < node.resolvedColumns; c++) {

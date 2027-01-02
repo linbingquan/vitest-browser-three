@@ -88,88 +88,35 @@ it("webgpu only", async () => {
 
 ## Verify Your Environment
 
-Before writing many GPU tests, consider adding a fail-fast check to your
-`beforeAll` so that environments without any working backend fail loudly
-instead of silently skipping every test:
-
-```ts
-import { beforeAll } from "vitest";
-import { isBackendAvailable } from "vitest-browser-three";
-
-beforeAll(async () => {
-  const webgpu = await isBackendAvailable("webgpu");
-  const webgl = await isBackendAvailable("webgl");
-  if (!webgpu && !webgl) {
-    throw new Error("No GPU backend is available in this environment");
-  }
-});
-```
-
-If a shader fails to build, `gpuTest` / `gpuFuzzTest` will detect it
-automatically (via an internal canary) and throw a clear error — you
-do not need a separate pre-flight probe. For diagnostics, see
-[troubleshooting.md](./troubleshooting.md).
+`gpuTest` / `gpuFuzzTest` soft-skip unavailable backends, so a green suite does
+not guarantee the GPU pipeline ran. Add a fail-fast `beforeAll` check with
+`isBackendAvailable()` when you want missing backends to fail loudly; see
+[Checking Backend Availability](./troubleshooting.md#checking-backend-availability)
+for the snippet. A shader build failure is already detected by the internal
+canary (no separate pre-flight probe is needed) and reported with diagnostics.
 
 ## Memory Management
 
 ### Storage Buffer Constraints
 
-On three.js r0.185, unused storage nodes can break buffer registration:
-
-```ts
-// BAD: unused buffer causes registration failure
-const unused = instancedArray(1, "float");
-const kernel = Fn(() => {
-  // unused is never used in the kernel
-})().compute(1);
-```
-
-```ts
-// GOOD: only create buffers that are actually used; bare instanceIndex for WebGL2 writes
-const buffer = instancedArray(1, "float");
-const kernel = Fn(() => {
-  buffer.element(instanceIndex).assign(float(1));
-})().compute(1);
-```
+Only create storage buffers that are actually used in the kernel — on three.js
+r0.185 unused storage nodes can break buffer registration. See
+[Buffer Registration Errors](./troubleshooting.md#buffer-registration-errors)
+for the failing/succeeding example and use bare `instanceIndex` for WebGL2
+writes.
 
 ## Matrix Assertions
 
-### Workaround for TSL mat4 Transpose
+TSL's `mat4(Matrix4)` is transposed relative to `Matrix4.elements`, so prefer
+asserting through a transformation (`rot.mul(vec4(...))`) with `closeAbs` near
+zero, or pass transposed elements. `gpuTest` appends a `hint:` line when a
+matrix comparison fails only because of this transposition; see
+[Supported Types](./api/gpu-test.md#supported-types) for details.
 
-TSL's `mat4(Matrix4)` is transposed relative to `Matrix4.elements`:
-
-```ts
-// Verify through transformation, not raw elements.
-// Use closeAbs near zero: closeRel's effective bound (tolerance * 1e-12)
-// is smaller than the f32 cos(π/2) residual (~6.1e-17).
-const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
-closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
-```
-
-### Matrix Assertion Stride
-
-Internally each assertion gets a 4-row stride (one row per matrix column), but
-`maxAssertions` counts **assertions**, not rows — with the default 64 you can
-issue up to 63 assertions of any supported type, including matrices:
-
-```ts
-import { it } from "vitest";
-import { gpuTest } from "vitest-browser-three";
-import { Matrix4 } from "three/webgpu";
-import { mat4, vec4 } from "three/tsl";
-
-it("matrices", async () => {
-  await gpuTest(
-    "matrices",
-    ({ closeAbs }) => {
-      const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
-      closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
-      closeAbs(rot.mul(vec4(0, 1, 0, 1)), vec4(-1, 0, 0, 1), 1e-6);
-    },
-    { maxAssertions: 3 }, // 2 assertions + 1 canary slot
-  );
-});
-```
+`maxAssertions` counts **assertions**, not matrix rows: internally each
+assertion gets a 4-row stride, and one extra slot is reserved for the canary.
+With the default 64 you can issue up to 63 assertions of any supported type,
+including matrices. See [`gpuTest` parameters](./api/gpu-test.md#parameters).
 
 ## Test Organization
 
@@ -201,19 +148,6 @@ const webgpuTest = (name, fn, opts = {}) =>
 
 ### Cleanup
 
-Import from the default entry for automatic cleanup:
-
-```ts
-import { gpuTest } from "vitest-browser-three"; // auto-disposes renderer
-```
-
-For side-effect-free imports:
-
-```ts
-import { afterAll } from "vitest";
-import { disposeRenderer } from "vitest-browser-three/pure";
-
-afterAll(async () => {
-  await disposeRenderer();
-});
-```
+The default entry auto-disposes the shared renderer via `afterAll`; the `pure`
+entry requires a manual `afterAll(disposeRenderer)` hook. See
+[Renderer Cleanup](./configuration.md#renderer-cleanup).

@@ -11,6 +11,7 @@ import type { NodeBuilderLike } from "./three-internals.ts";
 import { formatFloat } from "./assert/format.ts";
 import { closeRelCompare, closeAbsCompare } from "./assert/compare.ts";
 import { captureShaderErrors } from "./shader-errors.ts";
+import { formatCanaryMismatch } from "./canary.ts";
 
 /**
  * How to interpret a tolerance value for fuzz comparison.
@@ -26,36 +27,33 @@ type ResolvedTolerance = { kind: "relative" | "absolute"; tolerance: number };
 
 /** Resolve a public tolerance spec to an explicit kind + value. */
 function resolveTolerance(t: Tolerance | undefined): ResolvedTolerance {
-  const v = t === undefined ? DEFAULT_TOLERANCE : t;
-  if (v === null || (typeof v !== "number" && typeof v !== "object")) {
+  const value = t === undefined ? DEFAULT_TOLERANCE : t;
+  const normalized =
+    typeof value === "number"
+      ? { kind: "relative" as const, value }
+      : value !== null && typeof value === "object"
+        ? value
+        : null;
+  if (normalized === null) {
     throw new TypeError(
-      `[vitest-browser-three] gpuFuzzTest tolerance must be a finite non-negative number or { kind, value } object, got ${String(v)}`,
+      `[vitest-browser-three] gpuFuzzTest tolerance must be a finite non-negative number or { kind, value } object, got ${String(value)}`,
     );
   }
-  if (typeof v === "number") {
-    if (!Number.isFinite(v) || v < 0) {
-      throw new TypeError(
-        `[vitest-browser-three] gpuFuzzTest tolerance must be a finite non-negative number, got ${v}`,
-      );
-    }
-    return { kind: "relative", tolerance: v };
-  }
-  if (typeof v.value !== "number") {
+  if (
+    typeof normalized.value !== "number" ||
+    !Number.isFinite(normalized.value) ||
+    normalized.value < 0
+  ) {
     throw new TypeError(
-      `[vitest-browser-three] gpuFuzzTest tolerance object must have a numeric 'value', got ${typeof v.value}`,
+      `[vitest-browser-three] gpuFuzzTest tolerance must have a finite non-negative numeric 'value', got ${String(normalized.value)}`,
     );
   }
-  if (!Number.isFinite(v.value) || v.value < 0) {
+  if (normalized.kind !== "relative" && normalized.kind !== "absolute") {
     throw new TypeError(
-      `[vitest-browser-three] gpuFuzzTest tolerance object must have a finite non-negative numeric 'value', got ${v.value}`,
+      `[vitest-browser-three] gpuFuzzTest tolerance object 'kind' must be "relative" or "absolute", got ${String(normalized.kind)}`,
     );
   }
-  if (v.kind !== "relative" && v.kind !== "absolute") {
-    throw new TypeError(
-      `[vitest-browser-three] gpuFuzzTest tolerance object 'kind' must be "relative" or "absolute", got ${String(v.kind)}`,
-    );
-  }
-  return { kind: v.kind, tolerance: v.value };
+  return { kind: normalized.kind, tolerance: normalized.value };
 }
 
 /** Render a tolerance for error messages, including its kind so relative vs
@@ -90,8 +88,8 @@ export interface FuzzSpec {
    */
   tolerance?: Tolerance;
   /**
-   * Backends to run this suite against. Defaults to the harness default,
-   * or `['webgpu', 'webgl']`. Unavailable backends are soft-skipped.
+   * Backends to run this suite against. Defaults to `DEFAULT_BACKENDS`
+   * (`['webgpu', 'webgl']`). Unavailable backends are soft-skipped.
    */
   backends?: readonly BackendName[];
 }
@@ -210,13 +208,12 @@ async function runFuzzBackend(
     4,
   );
   // Explicit element count avoids the duplicate transform-feedback varying bug
-  // in three r0.184-r0.187's WebGL2 fallback (see runner.ts).
+  // in three r0.184-r0.187's WebGL2 fallback (see storage.ts / docs/DECISIONS.md).
   const inputStorage = storageWithCount(inputBuffer, "vec4", totalRows);
 
   // Output buffers for each storage component family. Only the storage node
-  // matching the resolved output type is created/used (an unused storage node
-  // breaks backend buffer registration on three r0.185); the others remain
-  // inert CPU-side descriptors.
+  // matching the resolved output type is created/used (see storage.ts /
+  // docs/DECISIONS.md for the unused-storage-node quirk).
   const floatBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
   const intBuffer = new StorageInstancedBufferAttribute(new Int32Array(totalRows * 4), 4);
   const uintBuffer = new StorageInstancedBufferAttribute(new Uint32Array(totalRows * 4), 4);
@@ -258,6 +255,7 @@ async function runFuzzBackend(
   const capture = captureShaderErrors(renderer);
   let actualData: Float32Array | Int32Array | Uint32Array;
   let canaryData: Float32Array;
+  let canaryPassed = false;
   try {
     await renderer.computeAsync(
       Fn(() => {
@@ -289,8 +287,12 @@ async function runFuzzBackend(
     // values like 16777217 down to f32 and hide precision mismatches.
     const expectedValues = new Float64Array(instances * 4);
     for (let i = 0; i < instances; i++) {
-      const [a, b, c, d] = padExpected(expected(inputValues[i], i), outputCount);
-      expectedValues.set([a, b, c, d], i * 4);
+      const padded = padExpected(expected(inputValues[i], i), outputCount);
+      const base = i * 4;
+      expectedValues[base] = padded[0];
+      expectedValues[base + 1] = padded[1];
+      expectedValues[base + 2] = padded[2];
+      expectedValues[base + 3] = padded[3];
     }
 
     if (outputKind === "uint") {
@@ -306,12 +308,10 @@ async function runFuzzBackend(
     if (canaryActual !== canaryValue) {
       const diagnostics = await capture.finish();
       throw new Error(
-        `gpuFuzzTest "${name}": the compute kernel never ran (canary mismatch — got ${formatFloat(canaryActual)}, expected ${formatFloat(canaryValue)}). ` +
-          `This usually means the shader failed to build (invalid WGSL) ` +
-          `and the failure was only reported asynchronously — check the browser console.` +
-          (diagnostics ? `\n\nUnderlying shader diagnostics:\n${diagnostics}` : ""),
+        formatCanaryMismatch(`gpuFuzzTest "${name}"`, canaryActual, canaryValue, diagnostics),
       );
     }
+    canaryPassed = true;
 
     // Compare directly against the CPU-side reference array — no GPU roundtrip.
     const expectedData = expectedValues;
@@ -342,7 +342,9 @@ async function runFuzzBackend(
       );
     }
   } finally {
-    await capture.finish();
+    // A matching canary proves the kernel ran, so there are no pending shader
+    // diagnostics to wait for on the success path.
+    await capture.finish({ waitForDiagnostics: !canaryPassed });
   }
 }
 

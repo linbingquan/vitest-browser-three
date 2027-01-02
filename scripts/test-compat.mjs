@@ -16,66 +16,14 @@
  * and package-lock.json are never touched. Run `npm ci` afterwards to restore
  * the devDependency versions.
  */
-import { existsSync, readFileSync, appendFileSync } from "node:fs";
-import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
-const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
-const isCI = Boolean(process.env.CI);
-
-function compareVersions(a, b) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
-
-function runCommand(command, args, { capture = false } = {}) {
-  return spawnSync(command, args, {
-    cwd: root,
-    stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
-    encoding: "utf8",
-    env: process.env,
-  });
-}
-
-function runNpm(args, options) {
-  return runCommand(npmCommand, args, options);
-}
-
-function runNpx(args, options) {
-  return runCommand(npxCommand, args, options);
-}
-
-function resolveVersion(pkg, spec) {
-  const result = runNpm(["view", `${pkg}@${spec}`, "version", "--json"], { capture: true });
-  if (result.status !== 0) {
-    throw new Error(`npm view ${pkg}@${spec} version failed: ${result.stderr.trim()}`);
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(result.stdout);
-  } catch {
-    throw new Error(
-      `npm view ${pkg}@${spec} version returned invalid JSON: ${result.stdout.trim()}`,
-    );
-  }
-  const versions = (Array.isArray(parsed) ? parsed : [parsed]).filter(Boolean);
-  if (versions.length === 0) throw new Error(`No version of ${pkg} matches "${spec}"`);
-  return versions.sort(compareVersions).at(-1);
-}
-
-function installedVersion(pkg) {
-  const manifest = path.join(root, "node_modules", pkg, "package.json");
-  if (!existsSync(manifest)) return null;
-  return JSON.parse(readFileSync(manifest, "utf8")).version;
-}
+import {
+  appendSummary,
+  installedVersion,
+  isCI,
+  resolveVersion,
+  runNpm,
+  runNpx,
+} from "./lib/versions.mjs";
 
 function printHelp() {
   console.log(`Usage: node scripts/test-compat.mjs --vitest <spec> [options]
@@ -94,6 +42,13 @@ Environment:
 `);
 }
 
+const VALUE_OPTIONS = new Map([
+  ["--vitest", "vitest"],
+  ["--playwright", "playwright"],
+  ["--vite", "vite"],
+  ["--three", "three"],
+]);
+
 function parseArgs(argv) {
   const options = {
     vitest: null,
@@ -109,29 +64,18 @@ function parseArgs(argv) {
     if (arg === "-h" || arg === "--help") {
       printHelp();
       process.exit(0);
-    } else if (
-      arg === "--vitest" ||
-      arg === "--playwright" ||
-      arg === "--vite" ||
-      arg === "--three"
-    ) {
-      const value = argv[++i];
-      if (!value) throw new Error(`${arg} requires a value`);
-      options[arg.slice(2)] = value;
-    } else if (arg.startsWith("--vitest=")) {
-      options.vitest = arg.slice("--vitest=".length);
-    } else if (arg.startsWith("--playwright=")) {
-      options.playwright = arg.slice("--playwright=".length);
-    } else if (arg.startsWith("--vite=")) {
-      options.vite = arg.slice("--vite=".length);
-    } else if (arg.startsWith("--three=")) {
-      options.three = arg.slice("--three=".length);
     } else if (arg === "--no-test") {
       options.test = false;
     } else if (arg === "--no-browser") {
       options.browser = false;
     } else {
-      throw new Error(`Unknown option: ${arg}`);
+      const sep = arg.indexOf("=");
+      const flag = sep === -1 ? arg : arg.slice(0, sep);
+      const key = VALUE_OPTIONS.get(flag);
+      if (key === undefined) throw new Error(`Unknown option: ${arg}`);
+      const value = sep === -1 ? argv[++i] : arg.slice(sep + 1);
+      if (!value) throw new Error(`${flag} requires a value`);
+      options[key] = value;
     }
   }
 
@@ -142,19 +86,15 @@ function parseArgs(argv) {
 }
 
 function writeSummary(row) {
-  const lines = [
+  const markdown = [
     "## compatibility run",
     "",
     "| vitest | @vitest/browser-playwright | playwright | vite | three | Result | Duration |",
     "| --- | --- | --- | --- | --- | --- | --- |",
     `| ${row.vitest} | ${row.provider} | ${row.playwright ?? "(lock)"} | ${row.vite ?? "(lock)"} | ${row.three ?? "(lock)"} | ${row.ok ? "✅ passed" : `❌ ${row.status}`} | ${row.duration.toFixed(1)}s |`,
     "",
-  ];
-  const markdown = lines.join("\n");
-  console.log(`\n${markdown}`);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
-  }
+  ].join("\n");
+  appendSummary(markdown);
 }
 
 function main() {
@@ -175,6 +115,13 @@ function main() {
     : null;
   const viteVersion = options.vite ? resolveVersion("vite", options.vite) : null;
   const threeVersion = options.three ? resolveVersion("three", options.three) : null;
+  const versions = {
+    vitest: vitestVersion,
+    provider: providerVersion,
+    playwright: playwrightVersion,
+    vite: viteVersion,
+    three: threeVersion,
+  };
 
   console.log("Compatibility versions to test:");
   console.log(`  vitest:                       ${vitestVersion} (installed: ${baselineVitest})`);
@@ -198,19 +145,14 @@ function main() {
   if (threeVersion) installArgs.push(`three@${threeVersion}`);
 
   const startedAt = performance.now();
-  const install = runNpm(installArgs);
-  if (install.status !== 0) {
-    writeSummary({
-      vitest: vitestVersion,
-      provider: providerVersion,
-      playwright: playwrightVersion,
-      vite: viteVersion,
-      three: threeVersion,
-      ok: false,
-      status: "install failed",
-      duration: (performance.now() - startedAt) / 1000,
-    });
+  const duration = () => (performance.now() - startedAt) / 1000;
+  const fail = (status) => {
+    writeSummary({ ...versions, ok: false, status, duration: duration() });
     process.exitCode = 1;
+  };
+
+  if (runNpm(installArgs).status !== 0) {
+    fail("install failed");
     return;
   }
 
@@ -227,17 +169,7 @@ function main() {
     const actual = installedVersion(pkg);
     if (actual !== version) {
       console.error(`Expected ${pkg}@${version} after install, but found ${pkg}@${actual}.`);
-      writeSummary({
-        vitest: vitestVersion,
-        provider: providerVersion,
-        playwright: playwrightVersion,
-        vite: viteVersion,
-        three: threeVersion,
-        ok: false,
-        status: "version mismatch",
-        duration: (performance.now() - startedAt) / 1000,
-      });
-      process.exitCode = 1;
+      fail("version mismatch");
       return;
     }
   }
@@ -245,46 +177,25 @@ function main() {
   if (options.browser) {
     const browserArgs = ["playwright", "install", "chromium"];
     if (isCI) browserArgs.push("--with-deps");
-    const browserInstall = runNpx(browserArgs);
-    if (browserInstall.status !== 0) {
-      writeSummary({
-        vitest: vitestVersion,
-        provider: providerVersion,
-        playwright: playwrightVersion,
-        vite: viteVersion,
-        three: threeVersion,
-        ok: false,
-        status: "browser install failed",
-        duration: (performance.now() - startedAt) / 1000,
-      });
-      process.exitCode = 1;
+    if (runNpx(browserArgs).status !== 0) {
+      fail("browser install failed");
       return;
     }
   }
 
-  let ok = true;
   let status = "passed";
   if (options.test) {
     for (const script of ["typecheck", "test"]) {
       const result = runNpm(["run", script]);
       if (result.status !== 0) {
-        ok = false;
         status = `${script} failed (exit ${result.status})`;
         break;
       }
     }
   }
 
-  writeSummary({
-    vitest: vitestVersion,
-    provider: providerVersion,
-    playwright: playwrightVersion,
-    vite: viteVersion,
-    three: threeVersion,
-    ok,
-    status,
-    duration: (performance.now() - startedAt) / 1000,
-  });
+  const ok = status === "passed";
+  writeSummary({ ...versions, ok, status, duration: duration() });
   if (!ok) process.exitCode = 1;
 }
 

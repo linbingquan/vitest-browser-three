@@ -89,7 +89,7 @@ it("probes available backends", async () => {
 Unavailable backends are soft-skipped with a warning. The test only fails when no requested backend is available:
 
 ```
-[vitest-browser-three] gpuTest "smoke": skipping "webgpu" backend is not available in this environment.
+[vitest-browser-three] gpuTest "smoke": skipping unavailable "webgpu" backend.
 ```
 
 Failures are tagged with `[backend: xxx]` (appended on a new line):

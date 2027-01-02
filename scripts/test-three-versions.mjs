@@ -15,14 +15,14 @@
  * --no-package-lock`, so package.json and package-lock.json are never touched.
  * When run locally it restores the previously installed version afterwards.
  */
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
-const isCI = Boolean(process.env.CI);
+import {
+  appendSummary,
+  compareVersions,
+  installedVersion,
+  isCI,
+  resolveVersion,
+  runNpm,
+} from "./lib/versions.mjs";
 
 // Keep this list in sync with the supported range (peerDependencies.three
 // lower bound -> the version in devDependencies). `--latest` appends whatever
@@ -30,39 +30,6 @@ const isCI = Boolean(process.env.CI);
 // the library passes an explicit element count to every storage() node, which
 // avoids three r0.184-r0.187 registering duplicate transform-feedback varyings.
 const DEFAULT_VERSIONS = ["0.184.0", "0.185.1", "0.186.1", "0.187.0", "0.188.0"];
-
-function compareVersions(a, b) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
-
-function runNpm(args, { capture = false } = {}) {
-  return spawnSync(npmCommand, args, {
-    cwd: root,
-    stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
-    encoding: "utf8",
-    env: process.env,
-  });
-}
-
-function installedThreeVersion() {
-  const manifest = path.join(root, "node_modules/three/package.json");
-  if (!existsSync(manifest)) return null;
-  return JSON.parse(readFileSync(manifest, "utf8")).version;
-}
-
-function latestThreeVersion() {
-  const result = runNpm(["view", "three", "version"], { capture: true });
-  if (result.status !== 0) {
-    throw new Error(`npm view three version failed: ${result.stderr.trim()}`);
-  }
-  return result.stdout.trim();
-}
 
 function installThree(version) {
   return runNpm([
@@ -130,7 +97,7 @@ function parseArgs(argv) {
   }
 
   if (options.includeLatest) {
-    const latest = latestThreeVersion();
+    const latest = resolveVersion("three", "latest");
     if (!options.versions.includes(latest)) options.versions.push(latest);
   }
 
@@ -156,11 +123,7 @@ function writeSummary(rows) {
     ),
     "",
   ];
-  const markdown = lines.join("\n");
-  console.log(`\n${markdown}`);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
-  }
+  appendSummary(lines.join("\n"));
 }
 
 function main() {
@@ -171,7 +134,7 @@ function main() {
     return;
   }
 
-  const originalVersion = installedThreeVersion();
+  const originalVersion = installedVersion("three");
   if (!originalVersion) {
     throw new Error("three is not installed. Run `npm install` first.");
   }
@@ -193,7 +156,7 @@ function main() {
         }
       }
 
-      const actualVersion = installedThreeVersion();
+      const actualVersion = installedVersion("three");
       if (options.install && actualVersion !== version) {
         console.error(
           `Expected three@${version} after install, but found three@${actualVersion} in node_modules.`,
@@ -216,7 +179,7 @@ function main() {
     }
   } finally {
     if (options.restore && !isCI && options.install) {
-      const current = installedThreeVersion();
+      const current = installedVersion("three");
       if (current !== originalVersion) {
         console.log(`\nRestoring three@${originalVersion}...`);
         const restored = installThree(originalVersion);

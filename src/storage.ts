@@ -11,7 +11,8 @@ export type StorageType = "vec4" | "ivec4" | "uvec4";
  * varyings for storage nodes created without a count (the upstream fix landed in
  * r0.188). r0.188 no longer declares the third parameter in `@types/three` but
  * still accepts it at runtime, so this wrapper keeps call sites typed while
- * passing the count through for older three.js releases.
+ * passing the count through for older three.js releases. Platform details and
+ * the unused-storage-node quirk live in docs/DECISIONS.md.
  */
 export function storageWithCount<T extends StorageType>(
   buffer: StorageInstancedBufferAttribute,

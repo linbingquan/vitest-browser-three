@@ -14,8 +14,14 @@ import type { WebGPURenderer } from "three/webgpu";
 export interface ShaderErrorCapture {
   /** Collected, deduplicated diagnostics. */
   readonly diagnostics: readonly string[];
-  /** Restore hooks and resolve to the formatted diagnostics (idempotent). */
-  finish: () => Promise<string>;
+  /**
+   * Restore hooks and resolve to the formatted diagnostics (idempotent).
+   *
+   * Pass `waitForDiagnostics: false` when the caller already knows the kernel
+   * ran (e.g. the canary matched): shader diagnostics are only emitted on
+   * failure, so skipping the flush avoids idle event-loop turns per test.
+   */
+  finish: (options?: { waitForDiagnostics?: boolean }) => Promise<string>;
 }
 
 type DebugWithShaderError = {
@@ -212,11 +218,12 @@ export function captureShaderErrors(renderer: WebGPURenderer): ShaderErrorCaptur
 
   return {
     diagnostics: state.diagnostics,
-    finish: () => {
+    finish: (options) => {
       if (!state.finished) {
+        const waitForDiagnostics = options?.waitForDiagnostics ?? true;
         state.finished = (async () => {
           try {
-            await waitForPendingDiagnostics(renderer, state);
+            if (waitForDiagnostics) await waitForPendingDiagnostics(renderer, state);
             return state.diagnostics.join("\n");
           } finally {
             removeRendererHook(renderer, state);

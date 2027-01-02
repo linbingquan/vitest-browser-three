@@ -51,7 +51,7 @@ beforeAll(async () => {
 ### Symptom
 
 ```
-[vitest-browser-three] gpuTest "test": skipping "webgpu" backend is not available in this environment.
+[vitest-browser-three] gpuTest "test": skipping unavailable "webgpu" backend.
 ```
 
 ### Causes
@@ -155,37 +155,12 @@ const rounded = Math.fround(0.1); // f32 rounded
 closeRel(float(rounded), expected, 1e-5);
 ```
 
-## WebGL Single-Read Limitation
-
-### Symptom
-
-Canary and data assertions share the same readback array.
-
-### Cause
-
-WebGL storage buffers are effectively single-read.
-
-### Solution
-
-The library handles this automatically — the canary and data comparisons share the same readback.
-
 ## GPU Rendering Mode
 
-### Hardware vs Software
-
-```bash
-# Software (SwiftShader, default)
-npx vitest
-
-# Hardware (requires Vulkan GPU)
-GPU_RENDER=hw npx vitest
-```
-
-### Limitations of Hardware Mode
-
-- Requires working Vulkan ICD
-- Chrome may silently fall back to SwiftShader
-- WebGPU not available in headless mode (falls back to WebGL)
+Hardware vs. software rendering and the `GPU_RENDER=hw` switch are covered in
+[getting-started.md](./getting-started.md#run-tests). Hardware mode requires a
+working Vulkan ICD; Chrome may silently fall back to SwiftShader, and WebGPU is
+not available in headless mode.
 
 ## Getting Help
 

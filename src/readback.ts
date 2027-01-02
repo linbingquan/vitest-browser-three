@@ -1,17 +1,13 @@
-import type { WebGPURenderer } from "three/webgpu";
+import type { WebGPURenderer, TypedArray } from "three/webgpu";
 import { StorageInstancedBufferAttribute } from "three/webgpu";
 import type { BufferAttribute } from "three";
 import type { BackendLike } from "./three-internals.ts";
 
-type TypedArray =
-  | Float32Array
-  | Uint32Array
-  | Int32Array
-  | Uint8Array
-  | Int8Array
-  | Uint16Array
-  | Int16Array
-  | Uint8ClampedArray;
+const STORAGE_TYPE_BY_CONSTRUCTOR: ReadonlyMap<unknown, string> = new Map<unknown, string>([
+  [Int32Array, "int"],
+  [Uint32Array, "uint"],
+  [Float32Array, "float"],
+]);
 
 /**
  * @internal
@@ -49,15 +45,7 @@ export async function readBufferAs<T extends TypedArray>(
   if (!(buffer instanceof StorageInstancedBufferAttribute)) {
     const got = buffer == null ? String(buffer) : (buffer.constructor?.name ?? typeof buffer);
     const view: unknown = buffer;
-    const ctor: unknown = TypedArrayConstructor;
-    const storageType =
-      ctor === Int32Array
-        ? "int"
-        : ctor === Uint32Array
-          ? "uint"
-          : ctor === Float32Array
-            ? "float"
-            : null;
+    const storageType = STORAGE_TYPE_BY_CONSTRUCTOR.get(TypedArrayConstructor) ?? null;
     const createHint =
       storageType === null
         ? `instancedArray(count, type) or storage(new StorageInstancedBufferAttribute(array, itemSize), type, count)`

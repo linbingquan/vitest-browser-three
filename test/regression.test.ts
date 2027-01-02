@@ -40,20 +40,29 @@ describe("black-box regression findings", () => {
     ).rejects.toThrow(/async callback|does not support/i);
   });
 
-  it("int/uint assertions must preserve 32-bit integer precision", async () => {
+  it("uint assertions preserve 32-bit integer precision", async () => {
     await expect(
       gpuTest("uint-precision", ({ eq }) => {
         eq(uint(16777216), uint(16777217));
       }),
     ).rejects.toThrow(/16777217/);
+  });
+
+  it("int assertions preserve 32-bit integer precision", async () => {
     await expect(
       gpuTest("int-precision", ({ eq }) => {
         eq(int(-16777217), int(-16777216));
       }),
     ).rejects.toThrow(/-16777217/);
+  });
+
+  it("uint relational assertions preserve 32-bit integer precision", async () => {
     await gpuTest("uint-gt", ({ greaterThan }) => {
       greaterThan(uint(16777217), uint(16777216));
     });
+  });
+
+  it("gpuFuzzTest preserves 32-bit integer precision", async () => {
     await expect(
       gpuFuzzTest("fuzz-uint-precision", {
         instances: 2,
@@ -65,7 +74,7 @@ describe("black-box regression findings", () => {
     ).rejects.toThrow(/instance 1/);
   });
 
-  it("gpuFuzzTest must validate expected component count against output", async () => {
+  it("gpuFuzzTest rejects a scalar expected for vec4 output", async () => {
     await expect(
       gpuFuzzTest("broadcast-mask", {
         instances: 4,
@@ -74,6 +83,9 @@ describe("black-box regression findings", () => {
         expected: (x) => x,
       }),
     ).rejects.toThrow(/components|expected/);
+  });
+
+  it("gpuFuzzTest rejects a scalar expected for vec2 output", async () => {
     await expect(
       gpuFuzzTest("broadcast-bogus", {
         instances: 2,
@@ -82,6 +94,9 @@ describe("black-box regression findings", () => {
         expected: (x) => x,
       }),
     ).rejects.toThrow(/components|expected/);
+  });
+
+  it("gpuFuzzTest rejects an over-long expected array", async () => {
     await expect(
       gpuFuzzTest("pad-coincidence", {
         instances: 2,
@@ -175,17 +190,23 @@ function withHole<T>(values: T[]): T[] {
 }
 
 describe("follow-up regressions from the fix audit", () => {
-  it("gpuTest preserves 32-bit precision for ivec/uvec vectors", async () => {
+  it("gpuTest preserves 32-bit precision for ivec2", async () => {
     await expect(
       gpuTest("ivec2-precision", ({ eq }) => {
         eq(ivec2(16777216, 1), ivec2(16777217, 1));
       }),
     ).rejects.toThrow(/16777217/);
+  });
+
+  it("gpuTest preserves 32-bit precision for uvec2", async () => {
     await expect(
       gpuTest("uvec2-precision", ({ eq }) => {
         eq(uvec2(16777216, 1), uvec2(16777217, 1));
       }),
     ).rejects.toThrow(/16777217/);
+  });
+
+  it("gpuTest preserves exact 32-bit values for ivec4", async () => {
     await gpuTest("ivec4-exact", ({ eq }) => {
       eq(ivec4(16777217, -16777217, 3, 4), ivec4(16777217, -16777217, 3, 4));
     });
@@ -218,7 +239,7 @@ describe("follow-up regressions from the fix audit", () => {
     ).rejects.toThrow(/finite numbers/);
   });
 
-  it("gpuFuzzTest validates malformed expected values clearly", async () => {
+  it("gpuFuzzTest rejects a null expected value", async () => {
     await expect(
       gpuFuzzTest("null-expected", {
         instances: 2,
@@ -227,6 +248,9 @@ describe("follow-up regressions from the fix audit", () => {
         expected: () => null as unknown as number,
       }),
     ).rejects.toThrow(/number or array of numbers/);
+  });
+
+  it("gpuFuzzTest rejects a sparse expected array", async () => {
     await expect(
       gpuFuzzTest("sparse-expected-fuzz", {
         instances: 2,
@@ -319,7 +343,9 @@ describe("published-package black-box regression findings", () => {
       },
       { backends: ["webgl"] },
     );
+  });
 
+  it("mixed int/uint failures must be reported on WebGL2", async () => {
     await expect(
       gpuTest(
         "mixed-int-uint-fail",
@@ -330,7 +356,9 @@ describe("published-package black-box regression findings", () => {
         { backends: ["webgl"] },
       ),
     ).rejects.toThrow(/16777218/);
+  });
 
+  it("mixed float/int/uint assertions must work on WebGL2", async () => {
     await gpuTest(
       "mixed-float-int-uint",
       ({ eq }) => {
@@ -387,8 +415,13 @@ describe("published-package black-box regression findings", () => {
   it("readback helper must give an actionable hint for raw TypedArray arguments", async () => {
     await rawComputeTest("typed-array-hint", { backend: "webgpu" }, async ({ renderer }) => {
       await expect(readUintBuffer(renderer, new Uint32Array([1]) as any)).rejects.toThrow(
-        /instancedArray/,
+        /instancedArray\(count, "uint"\)/,
       );
+    });
+  });
+
+  it("readback helper must hint the matching storage type for Int32Array", async () => {
+    await rawComputeTest("int32-array-hint", { backend: "webgpu" }, async ({ renderer }) => {
       await expect(readIntBuffer(renderer, new Int32Array([1]) as any)).rejects.toThrow(
         /instancedArray\(count, "int"\)/,
       );

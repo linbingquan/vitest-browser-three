@@ -78,11 +78,7 @@ input: (i) => ((i + 0.5) / 128) * Math.PI * 2; // half-step
 
 For continuous functions like `sin` and `cos`, both `(i / n)` and `((i + 0.5) / n)` work; half-step is a defensive habit recommended by the project's design decisions.
 
-When to use absolute tolerance:
-
-For periodic functions like `sin` and `cos`, f32 (GPU) and f64 (CPU) precision differences can cause relative tolerance to fail near zero crossings. For example, `sin(f32(π))` typically returns a value very close to 0 on GPU but `Math.sin(f32(π))` returns `-8.74e-8` due to double precision computation. Using absolute tolerance avoids this issue.
-
-`tolerance` accepts a bare number (relative, the default) or the object form shown above. A bare number is all you need for the vast majority of cases; reach for `{ kind: "absolute" }` only when comparing values that can legitimately cross zero. The value must be a finite non-negative number and `kind` must be `"relative"` or `"absolute"`; anything else throws a `TypeError` before any GPU work starts.
+`tolerance` accepts a bare number (relative, the default) or `{ kind: "relative" | "absolute", value }`. Use `{ kind: "absolute" }` for periodic functions like `sin`/`cos`: f32 GPU results and f64 CPU references diverge near zero crossings (e.g. `sin(f32(π))` vs `Math.sin(f32(π)) ≈ -8.74e-8`), which relative tolerance rejects. Invalid values (non-finite, negative, or an unknown `kind`) throw a `TypeError` before any GPU work starts.
 
 ### Identity Function
 

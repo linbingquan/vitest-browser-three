@@ -140,7 +140,7 @@ it("mat4 rotation", async () => {
       // the f32 cos(π/2) residual (~6.1e-17).
       closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
     },
-    { maxAssertions: 8 }, // mat4 needs 4-row stride
+    { maxAssertions: 2 }, // 1 assertion + 1 canary slot
   );
 });
 ```

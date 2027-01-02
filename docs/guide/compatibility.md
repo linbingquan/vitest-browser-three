@@ -3,12 +3,10 @@
 Per-release support for `three.js` and `Vitest`, verified by running each
 released tag's own browser test suite against every three.js version listed.
 
-> **How this was measured** (2027-01-02): each tag was checked out in a clean
-> worktree, dependencies installed from its lockfile, and `vitest run` executed
-> in headless Chromium with software WebGL2 (SwiftShader under Xvfb). The
-> WebGPU backend was not available in the test environment; the WebGL2 path is
-> the stricter one for three.js `0.184.0`–`0.187.0`. `three` was swapped with
-> `--no-save` / `--save-exact` per run so the tag's source stayed unchanged.
+> **How this was measured**: each tag was checked out in a clean worktree with
+> its lockfile, then `vitest run` executed in headless Chromium with software
+> WebGL2 (SwiftShader under Xvfb); WebGPU was unavailable in the measurement
+> environment, and WebGL2 is the stricter path for three.js `0.184.0`–`0.187.0`.
 
 ## Released versions
 
@@ -32,23 +30,17 @@ same matrix before each release (`npm run test:three`); see `CHANGELOG.md`.
 
 ## Notes on v0.0.7 and three.js 0.184.0–0.187.0
 
-`v0.0.7` is deprecated on npm (2027-01-02). It declares `three >=0.184.0`,
-but on the WebGL2 fallback it fails on three.js `0.184.0`–`0.187.0` with:
+`v0.0.7` is deprecated on npm because it dropped the explicit element count
+from its `storage()` calls: three.js `0.184.0`–`0.187.0` then fail WebGL2
+linking with `Two transform feedback varyings specify the same output variable
+(nodeVarying0)`. `v0.0.8` restores the count (`three >=0.184.0` is accurate
+again) and three.js r188 fixed the bug upstream.
 
-```
-Two transform feedback varyings specify the same output variable (nodeVarying0).
-```
-
-The trigger is three.js's own handling of `storage()` nodes created without an
-explicit element count (`storage(buffer, "vec4")`). `v0.0.1`–`v0.0.6` passed
-the count explicitly and work across `0.184.0`–`0.188.0`; `v0.0.7` dropped it
-when storage creation became lazy. `v0.0.8` restores the explicit count, so
-`>=0.184.0` is accurate again. three.js r188 also fixed the bug upstream.
-
-**If you are on `v0.0.7`:** upgrade to `v0.0.8`, use `three >=0.188.0`, stay on
-`v0.0.6`, or pass an explicit count if you create your own `storage()` nodes
-(`storage(buffer, "vec4", count)`). See
-[troubleshooting.md](./troubleshooting.md#webgl2-error-two-transform-feedback-varyings-specify-the-same-output-variable).
+**If you are on `v0.0.7`:** upgrade to `v0.0.8` (or use `three >=0.188.0`,
+stay on `v0.0.6`, or pass an explicit count when creating your own storage
+nodes). Details and migration steps are in
+[troubleshooting.md](./troubleshooting.md#webgl2-error-two-transform-feedback-varyings-specify-the-same-output-variable)
+and `CHANGELOG.md`.
 
 ## Verifying locally
 

@@ -8,6 +8,19 @@
  * - Integer-typed buffer readback (Uint32Array, Int32Array)
  *
  * For most TSL expression assertions, use the higher-level `gpuTest` instead.
+ *
+ * **Passing buffers to readback**: `readUintBuffer` / `readIntBuffer` expect
+ * the underlying `StorageInstancedBufferAttribute` (`buffer.value`), not the
+ * TSL node returned by `instancedArray()` / `storage()` / `.toAtomic()`, and
+ * not a bare TypedArray. Create storage nodes with
+ * `instancedArray(count, "uint")` or
+ * `storage(new StorageInstancedBufferAttribute(array, itemSize), "uint", count)`;
+ * passing a bare TypedArray to `storage()` leaves `.value` as a TypedArray,
+ * which cannot be dispatched or read back. The readback parameter type is
+ * intentionally broad (`BufferAttribute | StorageInstancedBufferAttribute`)
+ * because three.js's `storage()` node declares `.value` as the base class; a
+ * runtime `instanceof` check rejects non-storage attributes with a clear error,
+ * so callers do not need to cast.
  */
 import type { WebGPURenderer, StorageInstancedBufferAttribute } from "three/webgpu";
 import type { BufferAttribute } from "three";
@@ -161,24 +174,11 @@ export async function rawComputeTest(
 /**
  * Read back a storage buffer as Uint32Array.
  *
- * Use this for buffers declared with `uint` type in TSL storage definitions.
- * Unlike `readStorage` which returns Float32Array, this preserves integer
- * values exactly.
- *
- * **Important**: Pass `buffer.value` (the `StorageInstancedBufferAttribute`),
- * not the TSL node returned by `instancedArray()` / `storage()` / `.toAtomic()`.
- * Create the storage node via `instancedArray(count, 'uint')` or
- * `storage(new StorageInstancedBufferAttribute(array, itemSize), 'uint', count)`:
- * passing a bare TypedArray to `storage()` leaves `.value` as a TypedArray,
- * which cannot be dispatched or read back.
- *
- * **Type note**: The parameter type is intentionally broad (`BufferAttribute`
- * | `StorageInstancedBufferAttribute`) because three.js's `storage()` node
- * declares `.value` as the base class. A runtime `instanceof` check rejects
- * non-storage attributes with a clear error, so callers do not need to cast.
+ * Use this for buffers declared with `uint` type in TSL storage definitions;
+ * integer values are preserved exactly.
  *
  * @param renderer - The WebGPURenderer instance
- * @param buffer - Storage buffer attribute whose data is read back.
+ * @param buffer - Storage buffer attribute (`buffer.value`) whose data is read back.
  * @returns Promise resolving to Uint32Array containing the buffer data
  *
  * @example
@@ -199,24 +199,11 @@ export async function readUintBuffer(
 /**
  * Read back a storage buffer as Int32Array.
  *
- * Use this for buffers declared with `int` type in TSL storage definitions.
- * Unlike `readStorage` which returns Float32Array, this preserves signed
- * integer values exactly.
- *
- * **Important**: Pass `buffer.value` (the `StorageInstancedBufferAttribute`),
- * not the TSL node returned by `instancedArray()` / `storage()` / `.toAtomic()`.
- * Create the storage node via `instancedArray(count, 'int')` or
- * `storage(new StorageInstancedBufferAttribute(array, itemSize), 'int', count)`:
- * passing a bare TypedArray to `storage()` leaves `.value` as a TypedArray,
- * which cannot be dispatched or read back.
- *
- * **Type note**: The parameter type is intentionally broad (`BufferAttribute`
- * | `StorageInstancedBufferAttribute`) because three.js's `storage()` node
- * declares `.value` as the base class. A runtime `instanceof` check rejects
- * non-storage attributes with a clear error, so callers do not need to cast.
+ * Use this for buffers declared with `int` type in TSL storage definitions;
+ * signed integer values are preserved exactly.
  *
  * @param renderer - The WebGPURenderer instance
- * @param buffer - Storage buffer attribute whose data is read back.
+ * @param buffer - Storage buffer attribute (`buffer.value`) whose data is read back.
  * @returns Promise resolving to Int32Array containing the buffer data
  *
  * @example
