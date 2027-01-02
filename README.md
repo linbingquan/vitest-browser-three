@@ -120,7 +120,8 @@ element count to every `storage()` node, which avoids an upstream WebGL2 bug in
 those releases (`Two transform feedback varyings specify the same output
 variable`). The upstream fix landed in r188. `v0.0.8` restores the workaround;
 released `v0.0.7` predates it and requires `three >=0.188.0` on WebGL2 despite
-its declared peer range. See the [compatibility matrix](./docs/guide/compatibility.md)
+its declared peer range. `v0.0.7` is deprecated on npm (2027-01-02); upgrade to
+`v0.0.8` or later. See the [compatibility matrix](./docs/guide/compatibility.md)
 for per-release details.
 
 The full browser test suite runs in CI against each supported three.js release

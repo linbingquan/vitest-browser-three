@@ -20,7 +20,7 @@ released tag's own browser test suite against every three.js version listed.
 | v0.0.4  | 2026-09-09 | `>=0.185.0`           | 0.184.0–0.188.0 (48 passed)                                            | 4.1.11          |
 | v0.0.5  | 2026-09-15 | `>=0.184.0`           | 0.184.0–0.188.0 (50 passed, 1 skipped)                                 | 4.1.11          |
 | v0.0.6  | 2026-10-08 | `>=0.184.0`           | 0.184.0–0.188.0 (54 passed, 1 skipped)                                 | 5.0.3           |
-| v0.0.7  | 2026-12-29 | `>=0.184.0`           | **0.188.0 only** (66 passed, 1 skipped); 0.184.0–0.187.0 fail 21 tests | 5.1.2           |
+| v0.0.7 (deprecated) | 2026-12-29 | `>=0.184.0`           | **0.188.0 only** (66 passed, 1 skipped); 0.184.0–0.187.0 fail 21 tests | 5.1.2           |
 | v0.0.8  | 2027-01-02 | `>=0.184.0`           | 0.184.0–0.188.0 (84 passed, 1 skipped)                                 | 4.1.12, 5.1.2   |
 
 "Vitest baseline" is the version pinned in the release's `devDependencies` and
@@ -32,8 +32,8 @@ same matrix before each release (`npm run test:three`); see `CHANGELOG.md`.
 
 ## Notes on v0.0.7 and three.js 0.184.0–0.187.0
 
-`v0.0.7` declares `three >=0.184.0`, but on the WebGL2 fallback it fails on
-three.js `0.184.0`–`0.187.0` with:
+`v0.0.7` is deprecated on npm (2027-01-02). It declares `three >=0.184.0`,
+but on the WebGL2 fallback it fails on three.js `0.184.0`–`0.187.0` with:
 
 ```
 Two transform feedback varyings specify the same output variable (nodeVarying0).

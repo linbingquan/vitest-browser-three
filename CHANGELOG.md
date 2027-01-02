@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `v0.0.7` is now marked deprecated on npm: its WebGL2 fallback requires
+  `three >=0.188.0` despite the declared peer range. `README.md` and the
+  compatibility matrix record the deprecation and point users to `v0.0.8`.
+
 ## [0.0.8] - 2027-01-02
 
 ### Added
