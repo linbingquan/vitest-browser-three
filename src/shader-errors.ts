@@ -5,9 +5,11 @@
  *
  * WebGPURenderer does not reject `computeAsync()` when a shader fails to build:
  * WebGL2 logs the program/shader info log asynchronously, and WebGPU logs
- * validation errors from `device.popErrorScope().then(...)`. The canary check
- * catches the resulting "kernel never ran" state, but without these diagnostics
- * the failure gave no clue about the actual shader error.
+ * validation errors from `device.popErrorScope().then(...)` (three r0.185+).
+ * Older three releases (r0.184) never report compute pipeline errors at all,
+ * so we also push our own validation error scope when the device supports it.
+ * The canary check catches the resulting "kernel never ran" state, but without
+ * these diagnostics the failure gave no clue about the actual shader error.
  */
 import type { WebGPURenderer } from "three/webgpu";
 
@@ -31,6 +33,12 @@ type DebugWithShaderError = {
 type ConsoleErrorFn = (...args: unknown[]) => void;
 type ShaderErrorHandler = (...args: unknown[]) => void;
 
+interface WebGPUDeviceLike {
+  queue?: { onSubmittedWorkDone?: () => Promise<void> };
+  pushErrorScope?: (filter: "validation") => void;
+  popErrorScope?: () => Promise<{ message?: string } | null>;
+}
+
 interface CaptureState {
   diagnostics: string[];
   seen: Set<string>;
@@ -46,6 +54,11 @@ interface RendererHookState {
 
 const activeCaptures = new Set<CaptureState>();
 const rendererHooks = new WeakMap<WebGPURenderer, RendererHookState>();
+// Error scopes are a LIFO stack per device, so overlapping captures cannot pop
+// in arbitrary finish order without misattributing errors. Only the first
+// active capture on a renderer owns the device scope; additional concurrent
+// captures still receive three.js's console/onShaderError reporting.
+const deviceScopeOwners = new WeakMap<WebGPURenderer, CaptureState>();
 // Captured at module evaluation so test runners that install fake timers do not
 // prevent the diagnostic flush loop from yielding.
 const nativeSetTimeout: typeof setTimeout = globalThis.setTimeout;
@@ -155,6 +168,11 @@ function nextEventLoopTurn(): Promise<void> {
   });
 }
 
+function getDevice(renderer: WebGPURenderer): WebGPUDeviceLike | undefined {
+  const backend = renderer.backend as unknown as { device?: WebGPUDeviceLike } | undefined;
+  return backend?.device;
+}
+
 /**
  * WebGPU validation/compilation diagnostics arrive after `computeAsync()`
  * resolves, through three.js's async chain:
@@ -166,10 +184,7 @@ async function waitForPendingDiagnostics(
   renderer: WebGPURenderer,
   state: CaptureState,
 ): Promise<void> {
-  const backend = renderer.backend as unknown as {
-    device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } };
-  };
-  const queue = backend?.device?.queue;
+  const queue = getDevice(renderer)?.queue;
   if (typeof queue?.onSubmittedWorkDone === "function") {
     try {
       await queue.onSubmittedWorkDone();
@@ -200,6 +215,34 @@ async function waitForPendingDiagnostics(
   }
 }
 
+async function popDeviceValidationError(
+  device: WebGPUDeviceLike,
+  renderer: WebGPURenderer,
+): Promise<string | null> {
+  if (typeof device.popErrorScope !== "function") {
+    deviceScopeOwners.delete(renderer);
+    return null;
+  }
+  let pending: Promise<{ message?: string } | null>;
+  try {
+    // Call synchronously so the scope is popped before any other capture can
+    // push a new one on top of it.
+    pending = device.popErrorScope();
+  } catch {
+    deviceScopeOwners.delete(renderer);
+    return null;
+  }
+  deviceScopeOwners.delete(renderer);
+  try {
+    const error = await pending;
+    if (error === null || error === undefined) return null;
+    const message = typeof error.message === "string" ? error.message.trim() : "";
+    return message || String(error);
+  } catch {
+    return null;
+  }
+}
+
 export function captureShaderErrors(renderer: WebGPURenderer): ShaderErrorCapture {
   const state: CaptureState = {
     diagnostics: [],
@@ -216,6 +259,23 @@ export function captureShaderErrors(renderer: WebGPURenderer): ShaderErrorCaptur
   installConsoleHook(state);
   installRendererHook(renderer, state);
 
+  const device = getDevice(renderer);
+  let ownsDeviceScope = false;
+  if (
+    device !== undefined &&
+    deviceScopeOwners.get(renderer) === undefined &&
+    typeof device.pushErrorScope === "function" &&
+    typeof device.popErrorScope === "function"
+  ) {
+    try {
+      device.pushErrorScope("validation");
+      deviceScopeOwners.set(renderer, state);
+      ownsDeviceScope = true;
+    } catch {
+      // Device may already be lost; the other hooks still apply.
+    }
+  }
+
   return {
     diagnostics: state.diagnostics,
     finish: (options) => {
@@ -224,8 +284,13 @@ export function captureShaderErrors(renderer: WebGPURenderer): ShaderErrorCaptur
         state.finished = (async () => {
           try {
             if (waitForDiagnostics) await waitForPendingDiagnostics(renderer, state);
+            if (ownsDeviceScope && device !== undefined) {
+              const error = await popDeviceValidationError(device, renderer);
+              if (error) state.push(`WebGPU validation error: ${error}`);
+            }
             return state.diagnostics.join("\n");
           } finally {
+            if (ownsDeviceScope) deviceScopeOwners.delete(renderer);
             removeRendererHook(renderer, state);
             removeConsoleHook(state);
           }
