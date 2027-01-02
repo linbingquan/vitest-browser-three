@@ -1,6 +1,6 @@
 {
   "name": "vitest-browser-three",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "GPU-native assertions for three.js TSL expressions in Vitest Browser Mode.",
   "keywords": [
     "browser",
@@ -53,6 +53,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
+    "test:three": "node scripts/test-three-versions.mjs",
     "check": "oxlint && oxfmt --check",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
@@ -79,6 +80,6 @@
   },
   "peerDependencies": {
     "three": ">=0.184.0",
-    "vitest": ">=4.0.0"
+    "vitest": "^4.0.0 || ^5.0.0"
   }
 }

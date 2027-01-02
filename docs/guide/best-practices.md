@@ -139,9 +139,11 @@ const kernel = Fn(() => {
 TSL's `mat4(Matrix4)` is transposed relative to `Matrix4.elements`:
 
 ```ts
-// Verify through transformation, not raw elements
+// Verify through transformation, not raw elements.
+// Use closeAbs near zero: closeRel's effective bound (tolerance * 1e-12)
+// is smaller than the f32 cos(π/2) residual (~6.1e-17).
 const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
-closeRel(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
+closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
 ```
 
 ### Matrix Assertion Stride
@@ -157,11 +159,11 @@ import { mat4, vec4 } from "three/tsl";
 it("matrices", async () => {
   await gpuTest(
     "matrices",
-    ({ closeRel }) => {
+    ({ closeAbs }) => {
       // 2 mat4 assertions = 8 rows needed
       const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
-      closeRel(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
-      closeRel(rot.mul(vec4(0, 1, 0, 1)), vec4(-1, 0, 0, 1), 1e-6);
+      closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
+      closeAbs(rot.mul(vec4(0, 1, 0, 1)), vec4(-1, 0, 0, 1), 1e-6);
     },
     { maxAssertions: 8 },
   );

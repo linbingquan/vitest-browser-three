@@ -13,16 +13,26 @@ For most TSL expression assertions, use `gpuTest` instead.
 ```ts
 rawComputeTest(
   name: string,
+  fn: (ctx: RawComputeTestContext) => Promise<void> | void
+): Promise<void>
+
+rawComputeTest(
+  name: string,
   options: RawComputeTestOptions,
   fn: (ctx: RawComputeTestContext) => Promise<void> | void
 ): Promise<void>
 ```
+
+`options` may be omitted entirely when using the defaults (`backend: "webgpu"`).
+Backend names are validated before any renderer work: an unknown value throws
+instead of being silently skipped as unavailable.
 
 ## Parameters
 
 | Parameter                 | Type                             | Description                                  |
 | ------------------------- | -------------------------------- | -------------------------------------------- |
 | `name`                    | `string`                         | Test name                                    |
+| `options`                 | `RawComputeTestOptions`          | Optional; may be omitted                     |
 | `options.backend`         | `'webgpu' \| 'webgl'`            | Backend to use (default: `'webgpu'`)         |
 | `options.requiredFeature` | `string`                         | WebGPU feature required (e.g. `'subgroups'`) |
 | `fn`                      | `(ctx) => Promise<void> \| void` | Callback receiving renderer; may be async    |

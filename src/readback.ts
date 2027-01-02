@@ -48,10 +48,20 @@ export async function readBufferAs<T extends TypedArray>(
   // fails with a clear message instead of a cryptic backend error.
   if (!(buffer instanceof StorageInstancedBufferAttribute)) {
     throw new Error(
-      `[vitest-browser-three] readBufferAs requires a StorageInstancedBufferAttribute, got ${buffer.constructor?.name ?? typeof buffer}.`,
+      `[vitest-browser-three] readBufferAs requires a StorageInstancedBufferAttribute, got ${buffer == null ? String(buffer) : (buffer.constructor?.name ?? typeof buffer)}.`,
     );
   }
-  const arrayBuffer = await backend.getArrayBufferAsync(buffer);
+  let arrayBuffer: ArrayBuffer;
+  try {
+    arrayBuffer = await backend.getArrayBufferAsync(buffer);
+  } catch (error) {
+    throw new Error(
+      `[vitest-browser-three] readBufferAs could not read back the storage buffer — it may not have been dispatched/registered with the renderer yet. ` +
+        `Ensure a compute kernel using this buffer has been executed before reading it. ` +
+        `(${error instanceof Error ? error.message : String(error)})`,
+      { cause: error },
+    );
+  }
   // Copy the buffer so the returned TypedArray is independent of any future GPU writes.
   return new TypedArrayConstructor(arrayBuffer.slice(0));
 }

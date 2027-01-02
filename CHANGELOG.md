@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.8] - 2027-01-02
+
+### Added
+
+- Per-release compatibility matrix (`docs/guide/compatibility.md`) recording
+  verified three.js ranges and Vitest versions for `v0.0.1`–`v0.0.8`.
+- `rawComputeTest` now allows omitting `options`: `rawComputeTest(name, fn)`
+  uses the default backend.
+- CI runs the browser suite against every supported three.js release
+  (`0.184.0`, `0.185.1`, `0.186.1`, `0.187.0`, `0.188.0`; a weekly scheduled
+  run also checks npm `latest`) and against Vitest 4 in addition to Vitest 5.
+- `gpuTest` / `gpuFuzzTest` store and read back `int` / `uint` scalars and
+  `ivecN` / `uvecN` vectors as exact 32-bit integers, so values above 2^24 are
+  no longer collapsed by f32 rounding.
+- `gpuFuzzTest` resolves the GPU output type during shader build, so computed
+  expressions (e.g. `vec2(x, x.mul(2)).add(...)`) are classified correctly.
+- Added `test/regression.test.ts` covering the fixes below.
+
+### Changed
+
+- `peerDependencies.vitest` is now `^4.0.0 || ^5.0.0` (previously `>=4.0.0`),
+  matching the majors CI verifies; the only runtime touchpoint is `afterAll`.
+- Failure messages now include more diagnostic detail:
+  - `closeRel` reports the effective tolerance bound
+    (`tolerance * max(|a|, |e|, 1e-12)`), which near zero can be orders of
+    magnitude smaller than `tolerance`.
+  - A `mat3` / `mat4` failure that passes once the CPU array is transposed now
+    appends a `hint:` explaining TSL's constructor order vs `Matrix*.elements`.
+  - Storage buffer readback errors explain that the buffer may not have been
+    dispatched/registered yet and keep the original error as `cause`.
+
+### Fixed
+
+- Restored three.js `0.184.0`–`0.187.0` support on the WebGL2 fallback.
+  `gpuTest` / `gpuFuzzTest` pass an explicit element count to every `storage()`
+  node again; without the count, those releases register duplicate
+  transform-feedback varyings (`Two transform feedback varyings specify the
+  same output variable (nodeVarying0)`), which broke `0.184.0`–`0.187.0` in
+  `v0.0.7`. three.js r188 also fixed the bug upstream.
+- Invalid inputs now fail loudly instead of silently skipping checks:
+  - `gpuTest` rejects async callbacks (assertions after an `await` were
+    silently dropped and could let failing tests pass), negative or non-finite
+    tolerances, and non-finite, sparse, or malformed expected values.
+  - `gpuFuzzTest` rejects `null`, negative, or non-finite tolerances, and
+    expected values whose component count does not match the GPU output width.
+  - Unknown backend names passed to `gpuTest`, `gpuFuzzTest`, `rawComputeTest`,
+    `isBackendAvailable`, or `disposeRenderer` throw instead of being treated as
+    an unavailable environment.
+
+### Compatibility
+
+- Verified the full browser suite on `three` `0.184.0`, `0.185.1`, `0.186.1`,
+  `0.187.0`, `0.188.0` (84 passed, 1 skipped on each) and on Vitest `4.1.12`
+  and `5.1.2`.
+
+Full Changelog: [v0.0.7...v0.0.8](https://github.com/linbingquan/vitest-browser-three/compare/v0.0.7...v0.0.8)
+
 ## [0.0.7] - 2026-12-29
 
 ### Added

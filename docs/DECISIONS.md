@@ -90,6 +90,30 @@ one buffer is in scope.
   be used — the two patterns must not be mixed; choose according to dispatch
   structure.
 
+### three r0.184–r0.187 WebGL2 duplicates transform varyings without explicit storage count
+
+- **Finding**: on the WebGL2 fallback, a compute kernel whose `storage()` node
+  is created without an explicit element count fails during shader linking with
+  `Two transform feedback varyings specify the same output variable (nodeVarying0)`.
+  Instrumenting `GLSLNodeBuilder.registerTransform` shows each storage node's
+  `generate()` runs twice, pushing the same `${varyingName}` twice; the
+  resulting pipeline has no `attributes`, which surfaces in this library as
+  `Cannot read properties of undefined (reading 'isStorageInstancedBufferAttribute')`.
+- **Verified upstream**: a minimal pure-three script
+  (`storage(buffer, "vec4")` + `Fn(...).compute()`, WebGL2) reproduces the
+  failure on r0.187 without importing this library; passing the count explicitly
+  (`storage(buffer, "vec4", count)`) makes the same kernel link and run on
+  r0.184–r0.187.
+- **Fix**: every `storage()` call in this library now passes an explicit
+  element count (`totalRows`). r0.188 also fixed the node build upstream.
+  `v0.0.1`–`v0.0.6` already passed explicit counts and passed on r0.184–r0.187;
+  `v0.0.7` dropped the count when storage creation became lazy and therefore
+  requires r0.188 on WebGL2 despite declaring `three >=0.184.0` (recorded in
+  `docs/guide/compatibility.md`).
+- **Impact**: minimum supported peer remains `three >=0.184.0`; the CI matrix
+  covers `0.184.0`, `0.185.1`, `0.186.1`, `0.187.0`, `0.188.0`. Consumers who
+  call `storage()` themselves on old three should pass the count too.
+
 ### three r0.185 unused storage node breaks buffer registration
 
 - **Finding**: creating a storage node that is never used inside a kernel
@@ -240,9 +264,10 @@ must be refactored into explicit parameters.
 - `three` and `vitest` / `@vitest/*` are always external and never inlined.
   An early build once auto-inlined vitest internals through a transitive
   entry; this is now guarded by the `neverBundle` config.
-- `three >=0.184.0` and `vitest >=4.0.0` are declared as peerDependencies;
-  the library imports vitest at runtime, so consumers must have vitest
-  installed directly.
+- `three >=0.184.0` and `vitest ^4.0.0 || ^5.0.0` are declared as
+  peerDependencies; the library imports vitest at runtime, so consumers must
+  have vitest installed directly. CI runs the browser suite on both Vitest 4
+  and 5 (the only runtime touchpoint is `afterAll`).
 - `pack.exports` auto-generation is disabled: tsdown's experimental exports
   metadata rewrites the package.json `exports` map without the `"types"`
   conditions, breaking TypeScript consumers under node16/nodenext/bundler

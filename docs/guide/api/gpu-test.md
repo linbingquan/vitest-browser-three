@@ -64,18 +64,31 @@ console.log(DEFAULT_TOLERANCE); // 1e-6
 | Type                   | Recommended Assertions | Notes                                                                   |
 | ---------------------- | ---------------------- | ----------------------------------------------------------------------- |
 | `float`                | All                    | Standard case                                                           |
-| `int`, `uint`          | `eq`, relational       | Exact comparison                                                        |
+| `int`, `uint`          | `eq`, relational       | Exact comparison; exact 32-bit storage/readback                         |
+| `ivec2..4`, `uvec2..4` | `eq`, relational       | Exact 32-bit integer storage/readback (never round-tripped via f32)     |
 | `vec2`, `vec3`, `vec4` | All                    | Component-wise comparison                                               |
 | `mat3`, `mat4`         | All                    | Each matrix assertion uses 3–4 rows; adjust `maxAssertions` accordingly |
 | `color()`              | `closeRel`, `closeAbs` | Normalized to `vec3`                                                    |
 
-**`int` / `uint`**: integer equality is exact — prefer `eq`. Tolerance-based
-assertions (`closeAbs` / `closeRel`) still compile but rarely make sense
-for integers.
+**`int` / `uint` and `ivecN` / `uvecN`**: integer equality is exact — prefer
+`eq`. Integer scalars and vectors are stored and read back as exact 32-bit
+integers, so values above 2^24 (e.g. `16777217`) are not collapsed by f32
+rounding. Compare against TSL integer nodes (`int(...)`, `uint(...)`,
+`ivec2(...)`, ...); CPU numeric arrays are converted to float vectors and will
+report a type mismatch. Tolerance-based assertions (`closeAbs` / `closeRel`)
+still compile but rarely make sense for integers.
 
 **`color()`**: `color(hex)` nodes are normalized to `vec3` before type
 comparison. `eq(colorNode, vec3Node)` is valid, but `eq` against CPU
 constants like `[1, 0, 0]` may not match due to color-space conversion.
+
+**`mat3` / `mat4` CPU array constants**: a 9- or 16-element CPU array is
+consumed in TSL constructor order (`mat4(a0, a1, ...)`), which is the transpose
+of three.js's `Matrix4.elements`. Consequently `eq(mat4(m), Array.from(m.elements))`
+fails for non-symmetric matrices; pass the transposed elements instead, or
+compare two `mat4(...)` nodes / assert via a transform such as `rot.mul(vec4(...))`.
+When a matrix comparison fails only because of this transposition, `gpuTest`
+appends a `hint:` line to the error message.
 
 ## Examples
 
@@ -120,9 +133,12 @@ import { mat4, vec4 } from "three/tsl";
 it("mat4 rotation", async () => {
   await gpuTest(
     "mat4 rotation",
-    ({ closeRel }) => {
+    ({ closeAbs }) => {
       const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
-      closeRel(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
+      // Use closeAbs near zero: closeRel's effective bound is
+      // tolerance * max(|a|, |e|, 1e-12) = 1e-18 here, smaller than
+      // the f32 cos(π/2) residual (~6.1e-17).
+      closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
     },
     { maxAssertions: 8 }, // mat4 needs 4-row stride
   );

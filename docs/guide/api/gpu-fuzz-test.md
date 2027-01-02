@@ -23,6 +23,31 @@ interface FuzzSpec {
 }
 ```
 
+## Output Type and Precision
+
+The GPU output must be a scalar or `vec2` / `vec3` / `vec4` node. Its type is
+resolved from the real NodeBuilder during shader build, so computed expressions
+(e.g. `vec2(x, x.mul(2)).add(...)`) are classified correctly rather than by
+inspecting a detached probe node.
+
+- `expected` must return exactly as many components as the GPU output width.
+  A single number (or one-element array) broadcasts across all four components
+  only when the GPU output is scalar.
+- Integer outputs (`int`, `uint`, `ivecN`, `uvecN`) are written to storage and
+  read back as exact 32-bit integers. Expected values are kept in f64 on the
+  CPU, so values above 2^24 are compared exactly — use `tolerance: 0` (or a
+  tolerance that makes sense) for integer expressions.
+
+```ts
+await gpuFuzzTest("exact uint add", {
+  instances: 2,
+  input: (i) => i,
+  test: (x) => uint(x).add(uint(16777216)),
+  expected: (_, i) => 16777216 + i,
+  tolerance: 0,
+});
+```
+
 ## Examples
 
 ### Basic Fuzz Test
@@ -158,6 +183,7 @@ import { gpuFuzzTest } from "vitest-browser-three";
 
 it("mismatch", async () => {
   // Throws: [vitest-browser-three] gpuFuzzTest expected must return 1-4 components, got 5
+  // (a valid array whose length differs from the GPU output width is also rejected)
   await gpuFuzzTest("mismatch", {
     instances: 2,
     input: (i) => i,

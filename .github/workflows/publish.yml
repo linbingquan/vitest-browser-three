@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0 # full history + tags: ancestry check & previous-tag lookup
+          fetch-depth: 0 # full history for the "tag is on main" ancestry check
 
       - name: Validate tag, version, and branch
         id: meta
@@ -42,14 +42,11 @@ jobs:
             echo "::error::Tag $tag points to a commit that is not on main."
             exit 1
           fi
-          prev="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "prev_tag=$prev" >> "$GITHUB_OUTPUT"
 
       - name: Extract release notes from CHANGELOG.md
         env:
           VERSION: ${{ steps.meta.outputs.version }}
-          PREV_TAG: ${{ steps.meta.outputs.prev_tag }}
         run: |
           set -euo pipefail
           ver_re="${VERSION//./\\.}"
@@ -61,11 +58,6 @@ jobs:
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
             echo "::error::No '## [$VERSION]' section in CHANGELOG.md. Rename [Unreleased] to [$VERSION] - DATE and commit before tagging."
             exit 1
-          fi
-          if [ -n "$PREV_TAG" ]; then
-            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
-              "$GITHUB_REPOSITORY" "$PREV_TAG" "$GITHUB_REF_NAME" \
-              >> "$RUNNER_TEMP/release-notes.md"
           fi
 
       - uses: actions/setup-node@v7
@@ -117,9 +109,28 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Pack tarball
+        id: pack
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          ALREADY_PUBLISHED: ${{ steps.registry.outputs.already_published }}
+        run: |
+          set -euo pipefail
+          pkg="$(jq -r .name package.json)"
+          if [ "$ALREADY_PUBLISHED" = "true" ]; then
+            # Re-run after publish succeeded: fetch the exact bytes already
+            # on npm, so the Release asset stays identical to the registry.
+            npm pack "$pkg@$VERSION"
+          else
+            npm pack
+          fi
+          echo "tarball=$pkg-$VERSION.tgz" >> "$GITHUB_OUTPUT"
+
       - name: Publish to npm (OIDC, provenance automatic)
         if: steps.registry.outputs.already_published != 'true'
-        run: npm publish # prepublishOnly (tsdown) rebuilds; publishConfig.access=public
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: npm publish "$TARBALL" # the exact file we attach to the Release
 
       - name: Create GitHub Release
         env:
@@ -133,3 +144,9 @@ jobs:
             gh release create "$tag" --verify-tag --title "$tag" \
               --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
+
+      - name: Upload tarball to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: gh release upload "$GITHUB_REF_NAME" "$TARBALL" --clobber

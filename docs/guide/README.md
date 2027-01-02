@@ -6,6 +6,7 @@ GPU-native assertions for three.js TSL expressions in Vitest Browser Mode.
 
 - [Getting Started](./getting-started.md) - Installation and first test
 - [Configuration](./configuration.md) - Backend selection and environment setup
+- [Compatibility](./compatibility.md) - Verified three.js / Vitest support per release
 - [API Reference](./api/)
   - [`gpuTest`](./api/gpu-test.md) - Batch assertions for TSL expressions
   - [`gpuFuzzTest`](./api/gpu-fuzz-test.md) - Fuzz testing with deterministic inputs

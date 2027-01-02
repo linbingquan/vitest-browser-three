@@ -4,7 +4,7 @@
  */
 
 import type { Node, TypedArray } from "three/webgpu";
-import { float, vec2, vec3, vec4, mat3, mat4 } from "three/tsl";
+import { float, int, uint, ivec4, uvec4, vec2, vec3, vec4, mat3, mat4 } from "three/tsl";
 import type { NodeWithSwizzles, NodeWithToVar, NodeWithToVec4 } from "../three-internals.ts";
 import { SWIZZLE, type Tuple9, type Tuple16 } from "./constants.ts";
 
@@ -25,7 +25,48 @@ export function toVec4(node: Node): Node {
 }
 
 export function isNode(value: unknown): value is Node {
-  return (value as { isNode?: boolean }).isNode === true;
+  return value != null && (value as { isNode?: boolean }).isNode === true;
+}
+
+/** Storage component family for a resolved assertion type. */
+export type StorageKind = "float" | "int" | "uint";
+
+/**
+ * Classify a resolved TSL type into the storage component family needed for
+ * exact 32-bit integer handling. Covers scalar and vector integer types
+ * (`int`/`ivec2..4`, `uint`/`uvec2..4`); `color` behaves as `vec3`.
+ */
+export function storageKindOf(type: string): StorageKind {
+  const normalized = type === "color" ? "vec3" : type;
+  if (normalized === "int" || normalized.startsWith("ivec")) return "int";
+  if (normalized === "uint" || normalized.startsWith("uvec")) return "uint";
+  return "float";
+}
+
+/** Build a vec4/ivec4/uvec4 node from four component nodes. */
+function makeVec4(kind: StorageKind, components: [Node, Node, Node, Node]): Node {
+  if (kind === "int") {
+    return ivec4(
+      components[0] as Node<"int">,
+      components[1] as Node<"int">,
+      components[2] as Node<"int">,
+      components[3] as Node<"int">,
+    );
+  }
+  if (kind === "uint") {
+    return uvec4(
+      components[0] as Node<"uint">,
+      components[1] as Node<"uint">,
+      components[2] as Node<"uint">,
+      components[3] as Node<"uint">,
+    );
+  }
+  return vec4(
+    components[0] as Node<"float">,
+    components[1] as Node<"float">,
+    components[2] as Node<"float">,
+    components[3] as Node<"float">,
+  );
 }
 
 /**
@@ -33,21 +74,19 @@ export function isNode(value: unknown): value is Node {
  * it can be written with a single .assign().
  *
  * Padding follows three.js semantics: vec2 → (x, y, 0, 1), vec3 → (x, y, z, 1),
- * scalar broadcasts all four components. This matches the behavior of node.toVec4()
- * and ensures consistent comparison between gpuTest and gpuFuzzTest paths.
+ * scalar broadcasts all four components. Integer/unsigned storage uses the
+ * matching ivec4/uvec4 component family so 32-bit integers never round-trip
+ * through f32 (which would silently collapse values above 2^24).
  */
-export function padToVec4(value: Node, count: number): Node {
+export function padToVec4(value: Node, count: number, kind: StorageKind = "float"): Node {
   if (count < 1 || count > 4) {
     throw new Error(`[vitest-browser-three] padToVec4: count must be 1-4, got ${count}`);
   }
+  const pad = (n: number): Node => (kind === "int" ? int(n) : kind === "uint" ? uint(n) : float(n));
+
   if (count === 1) {
     // Scalar broadcasts all four components (matches node.toVec4() semantics).
-    return vec4(
-      value as Node<"float">,
-      value as Node<"float">,
-      value as Node<"float">,
-      value as Node<"float">,
-    );
+    return makeVec4(kind, [value, value, value, value]);
   }
   if (count === 4) return value;
 
@@ -58,21 +97,43 @@ export function padToVec4(value: Node, count: number): Node {
       components.push(sw[SWIZZLE[i] as keyof NodeWithSwizzles]);
     } else if (count === 2) {
       // vec2 padding: z=0, w=1 (matches three.js toVec4 semantics)
-      components.push(i === 2 ? float(0) : float(1));
+      components.push(i === 2 ? pad(0) : pad(1));
     } else if (count === 3) {
       // vec3 padding: w=1 (matches three.js toVec4 semantics)
-      components.push(float(1));
+      components.push(pad(1));
     } else {
-      components.push(float(0));
+      components.push(pad(0));
     }
   }
-  return vec4(...(components as [Node<"float">, Node<"float">, Node<"float">, Node<"float">]));
+  return makeVec4(kind, components as [Node, Node, Node, Node]);
 }
 
 /** Convert a CPU-side constant into a TSL constant node (scalar/vector/matrix). */
 export function cpuToNode(value: number | number[] | TypedArray): Node {
-  if (typeof value === "number") return float(value);
-  const arr = Array.isArray(value) ? value : Array.from(value as ArrayLike<number>);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error(
+        `[vitest-browser-three] expected value must be a finite number, got ${value}`,
+      );
+    }
+    return float(value);
+  }
+  if (value == null || typeof value !== "object" || !("length" in value)) {
+    throw new Error(
+      `[vitest-browser-three] expected value must be a number, array, or TypedArray, got ${value === null ? "null" : typeof value}.`,
+    );
+  }
+  // Array.from densifies sparse arrays so holes surface as `undefined`
+  // instead of being skipped by Array#some/every.
+  const arr = Array.from(value as ArrayLike<number>);
+  for (let i = 0; i < arr.length; i++) {
+    const n = arr[i];
+    if (typeof n !== "number" || !Number.isFinite(n)) {
+      throw new Error(
+        `[vitest-browser-three] expected value must contain only finite numbers (component ${i} is ${String(n)}).`,
+      );
+    }
+  }
   switch (arr.length) {
     case 1:
       return float(...arr);

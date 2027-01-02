@@ -126,10 +126,15 @@ export function describeFailure(
   const actual = formatFloat(d.actual);
   const values = `expected ${expected}, got ${actual}`;
   // `eq` is exact equality (no tolerance); only closeAbs/closeRel report one.
+  // For closeRel, report the actual allowed error too: near zero the
+  // ZERO_FLOOR-scaled bound can be orders of magnitude smaller than
+  // `tolerance`, which otherwise makes failures look inexplicable.
   const core = op
     ? `expected ${op} ${expected}, got ${actual}`
     : kind === "eq"
       ? values
-      : `${values} (tolerance ${tolerance})`;
+      : kind === "closeRel"
+        ? `${values} (tolerance ${tolerance}, effective bound ${formatFloat(tolerance * Math.max(Math.abs(d.actual), Math.abs(d.expected), ZERO_FLOOR))})`
+        : `${values} (tolerance ${tolerance})`;
   return `${label}, component ${d.index}: ${core}`;
 }

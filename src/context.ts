@@ -7,6 +7,14 @@ const BACKEND_OPTIONS: Record<BackendName, { forceWebGL?: boolean }> = {
   webgl: { forceWebGL: true },
 };
 
+export function assertBackend(backend: unknown, context: string): asserts backend is BackendName {
+  if (backend !== "webgpu" && backend !== "webgl") {
+    throw new Error(
+      `[vitest-browser-three] ${context}: unknown backend "${String(backend)}" — expected "webgpu" or "webgl".`,
+    );
+  }
+}
+
 /** @internal One backend's cache slot: its in-flight/ready init promise, or a sticky failure flag. */
 interface BackendEntry {
   promise?: Promise<WebGPURenderer>;
@@ -23,6 +31,7 @@ const renderers: Record<BackendName, BackendEntry> = {
 
 /** @internal Exported for library-internal use (e.g. src/index.ts cleanup); not part of the public API. */
 export async function getRenderer(backend: BackendName = "webgpu"): Promise<WebGPURenderer> {
+  assertBackend(backend, "renderer initialization");
   const entry = renderers[backend];
   if (!entry.promise && !entry.failed) {
     const renderer = new WebGPURenderer({ antialias: false, ...BACKEND_OPTIONS[backend] });
@@ -46,6 +55,9 @@ export async function getRenderer(backend: BackendName = "webgpu"): Promise<WebG
 
 /** Probe whether a backend can initialize in this environment. */
 export async function isBackendAvailable(backend: BackendName): Promise<boolean> {
+  // Validate before the try/catch: an unknown backend name is a caller bug,
+  // not an unavailable environment, and must not be swallowed as `false`.
+  assertBackend(backend, "isBackendAvailable");
   try {
     await getRenderer(backend);
     return true;
@@ -69,6 +81,7 @@ export async function resolveAvailableBackends(
 ): Promise<BackendName[]> {
   const available: BackendName[] = [];
   for (const backend of requested) {
+    assertBackend(backend, context);
     if (await isBackendAvailable(backend)) {
       available.push(backend);
     } else {
@@ -115,7 +128,8 @@ export async function runOnAvailableBackends(
 }
 
 export async function disposeRenderer(backend?: BackendName): Promise<void> {
-  if (backend) {
+  if (backend !== undefined) {
+    assertBackend(backend, "disposeRenderer");
     const entry = renderers[backend];
     if (entry.promise) {
       try {

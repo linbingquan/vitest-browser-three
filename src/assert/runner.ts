@@ -3,16 +3,17 @@
  * GPU test runner implementation.
  */
 
-import { Node, StorageInstancedBufferAttribute } from "three/webgpu";
+import { Node, StorageInstancedBufferAttribute, type StorageBufferNode } from "three/webgpu";
 import type { TypedArray } from "three/webgpu";
-import { Fn, If, Stack, instanceIndex, storage, vec4 } from "three/tsl";
+import { Fn, If, Stack, instanceIndex, vec4 } from "three/tsl";
 import { getRenderer, type BackendName, runOnAvailableBackends } from "../context.ts";
-import { readStorage } from "../readback.ts";
+import { storageWithCount } from "../storage.ts";
+import { readBufferAs, readStorage } from "../readback.ts";
 import { randomCanaryValue, MAX_COLUMNS } from "./constants.ts";
 import { DEFAULT_BACKENDS } from "../config.ts";
 import type { AssertionKind } from "./compare.ts";
 import { compareComponents, describeFailure } from "./compare.ts";
-import { cpuToNode, isNode } from "./convert.ts";
+import { cpuToNode, isNode, type StorageKind } from "./convert.ts";
 import { AssertionNode } from "./assertion-node.ts";
 import { formatFloat } from "./format.ts";
 
@@ -67,8 +68,29 @@ export async function runBackend(
 
   const actualBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
   const expectedBuffer = new StorageInstancedBufferAttribute(new Float32Array(totalRows * 4), 4);
-  const actualStorage = storage(actualBuffer, "vec4");
-  const expectedStorage = storage(expectedBuffer, "vec4");
+  // Always pass the element count explicitly: three r0.184-r0.187's WebGL2
+  // fallback registers duplicate transform-feedback varyings for storage nodes
+  // created without a count. r0.188 fixed that upstream, and the explicit count
+  // is valid on all supported versions.
+  const actualStorage = storageWithCount(actualBuffer, "vec4", totalRows);
+  // Created lazily on the first float assertion: an unused storage node breaks
+  // backend buffer registration on three r0.185, so an int/uint-only test must
+  // not create expectedStorage for the untouched float expected buffer.
+  let expectedStorage: StorageBufferNode<"vec4"> | undefined;
+
+  // int/uint assertions need exact 32-bit integer storage; routing them
+  // through Float32Array would silently collapse distinct values above 2^24.
+  // Storage nodes are created lazily only when an assertion actually uses that
+  // component family: unused storage nodes break buffer registration on
+  // three r0.185.
+  const actualIntBuffer = new StorageInstancedBufferAttribute(new Int32Array(totalRows * 4), 4);
+  const expectedIntBuffer = new StorageInstancedBufferAttribute(new Int32Array(totalRows * 4), 4);
+  const actualUintBuffer = new StorageInstancedBufferAttribute(new Uint32Array(totalRows * 4), 4);
+  const expectedUintBuffer = new StorageInstancedBufferAttribute(new Uint32Array(totalRows * 4), 4);
+  let actualIntStorage: StorageBufferNode<"ivec4"> | undefined;
+  let expectedIntStorage: StorageBufferNode<"ivec4"> | undefined;
+  let actualUintStorage: StorageBufferNode<"uvec4"> | undefined;
+  let expectedUintStorage: StorageBufferNode<"uvec4"> | undefined;
 
   const renderer = await getRenderer(backend);
 
@@ -93,10 +115,23 @@ export async function runBackend(
       }
       const baseRow = nodes.length * MAX_COLUMNS;
 
-      const writeColumn = (c: number, actualVec4: Node, expectedVec4: Node) => {
+      const writeColumn = (c: number, actualVec4: Node, expectedVec4: Node, kind: StorageKind) => {
         If(instanceIndex.equal(baseRow + c), () => {
-          actualStorage.element(instanceIndex).assign(actualVec4);
-          expectedStorage.element(instanceIndex).assign(expectedVec4);
+          if (kind === "int") {
+            actualIntStorage ??= storageWithCount(actualIntBuffer, "ivec4", totalRows);
+            expectedIntStorage ??= storageWithCount(expectedIntBuffer, "ivec4", totalRows);
+            actualIntStorage.element(instanceIndex).assign(actualVec4);
+            expectedIntStorage.element(instanceIndex).assign(expectedVec4);
+          } else if (kind === "uint") {
+            actualUintStorage ??= storageWithCount(actualUintBuffer, "uvec4", totalRows);
+            expectedUintStorage ??= storageWithCount(expectedUintBuffer, "uvec4", totalRows);
+            actualUintStorage.element(instanceIndex).assign(actualVec4);
+            expectedUintStorage.element(instanceIndex).assign(expectedVec4);
+          } else {
+            expectedStorage ??= storageWithCount(expectedBuffer, "vec4", totalRows);
+            actualStorage.element(instanceIndex).assign(actualVec4);
+            expectedStorage.element(instanceIndex).assign(expectedVec4);
+          }
         });
       };
 
@@ -113,12 +148,24 @@ export async function runBackend(
       Stack(nodes[nodes.length - 1]);
     };
 
+  const validateTolerance = (tolerance: number, method: "closeAbs" | "closeRel") => {
+    if (!Number.isFinite(tolerance) || tolerance < 0) {
+      throw new TypeError(
+        `[vitest-browser-three] gpuTest "${name}" ${method} tolerance must be a finite non-negative number, got ${tolerance}`,
+      );
+    }
+  };
+
   const assertAPI: GPUAssert = {
     eq: (a, e, msg) => makeAssertion("eq", 0, msg)(a, isNode(e) ? e : cpuToNode(e)),
-    closeAbs: (a, e, tol = DEFAULT_TOLERANCE, msg) =>
-      makeAssertion("closeAbs", tol, msg)(a, isNode(e) ? e : cpuToNode(e)),
-    closeRel: (a, e, tol = DEFAULT_TOLERANCE, msg) =>
-      makeAssertion("closeRel", tol, msg)(a, isNode(e) ? e : cpuToNode(e)),
+    closeAbs: (a, e, tol = DEFAULT_TOLERANCE, msg) => {
+      validateTolerance(tol, "closeAbs");
+      makeAssertion("closeAbs", tol, msg)(a, isNode(e) ? e : cpuToNode(e));
+    },
+    closeRel: (a, e, tol = DEFAULT_TOLERANCE, msg) => {
+      validateTolerance(tol, "closeRel");
+      makeAssertion("closeRel", tol, msg)(a, isNode(e) ? e : cpuToNode(e));
+    },
     greaterThan: (a, e, msg) =>
       makeAssertion("greaterThan", 0, msg)(a, isNode(e) ? e : cpuToNode(e)),
     greaterThanOrEqual: (a, e, msg) =>
@@ -135,7 +182,16 @@ export async function runBackend(
       actualStorage.element(instanceIndex).assign(vec4(canaryValue, 0, 0, 0));
     });
 
-    fn(assertAPI);
+    const result = fn(assertAPI);
+    // The compute kernel is compiled synchronously during Fn() setup. An async
+    // callback would resolve after compilation, silently dropping every
+    // assertion after its first `await` and letting failing tests pass.
+    if (result !== undefined && typeof (result as Promise<void>).then === "function") {
+      throw new Error(
+        `gpuTest "${name}": async callback functions are not supported because the GPU kernel is built synchronously. ` +
+          `Complete any async work before calling gpuTest and use only synchronous assertions inside the callback.`,
+      );
+    }
   })().compute(totalRows);
 
   await renderer.computeAsync(kernel);
@@ -161,19 +217,52 @@ export async function runBackend(
     throw new Error(`gpuTest "${name}" contains no assertions.`);
   }
 
-  const expectedData = await readStorage(renderer, expectedBuffer);
+  // Read each buffer at most once (WebGL2 storage buffers are single-read),
+  // and only read integer buffers when an assertion actually used them.
+  const usedKinds = new Set(nodes.map((node) => node.resolvedStorageKind));
+  // expectedBuffer is written only by float assertions; reading an untouched
+  // storage buffer trips three r0.185's "reading 'size'" backend error.
+  const expectedFloat = usedKinds.has("float") ? await readStorage(renderer, expectedBuffer) : null;
+  const actualInt = usedKinds.has("int")
+    ? await readBufferAs(renderer, actualIntBuffer, Int32Array)
+    : null;
+  const expectedInt = usedKinds.has("int")
+    ? await readBufferAs(renderer, expectedIntBuffer, Int32Array)
+    : null;
+  const actualUint = usedKinds.has("uint")
+    ? await readBufferAs(renderer, actualUintBuffer, Uint32Array)
+    : null;
+  const expectedUint = usedKinds.has("uint")
+    ? await readBufferAs(renderer, expectedUintBuffer, Uint32Array)
+    : null;
 
-  const failures: string[] = [];
-  const failedIds: number[] = [];
-  nodes.forEach((node, id) => {
+  const collectNode = (node: AssertionNode) => {
+    const aData =
+      node.resolvedStorageKind === "int"
+        ? actualInt!
+        : node.resolvedStorageKind === "uint"
+          ? actualUint!
+          : actualData;
+    const eData =
+      node.resolvedStorageKind === "int"
+        ? expectedInt!
+        : node.resolvedStorageKind === "uint"
+          ? expectedUint!
+          : expectedFloat!;
     const actual: number[] = [];
     const expected: number[] = [];
     for (let c = 0; c < node.resolvedColumns; c++) {
       const base = (node.baseRow + c) * 4;
-      actual.push(...actualData.slice(base, base + node.resolvedColumnLength));
-      expected.push(...expectedData.slice(base, base + node.resolvedColumnLength));
+      actual.push(...aData.slice(base, base + node.resolvedColumnLength));
+      expected.push(...eData.slice(base, base + node.resolvedColumnLength));
     }
+    return { actual, expected };
+  };
 
+  const failures: string[] = [];
+  const failedIds: number[] = [];
+  nodes.forEach((node, id) => {
+    const { actual, expected } = collectNode(node);
     const label = node.message || `${name} #${id}`;
     const results = compareComponents(actual, expected, node.kind, node.tolerance);
     for (const d of results) {
@@ -189,13 +278,7 @@ export async function runBackend(
     const dump = failedIds
       .map((id) => {
         const node = nodes[id];
-        const actual: number[] = [];
-        const expected: number[] = [];
-        for (let c = 0; c < node.resolvedColumns; c++) {
-          const base = (node.baseRow + c) * 4;
-          actual.push(...actualData.slice(base, base + node.resolvedColumnLength));
-          expected.push(...expectedData.slice(base, base + node.resolvedColumnLength));
-        }
+        const { actual, expected } = collectNode(node);
         return [
           `assertion #${id}${node.message ? ` (${node.message})` : ""} [${node.resolvedType}]`,
           `  actual  : (${actual.map(formatFloat).join(", ")})`,
@@ -203,19 +286,56 @@ export async function runBackend(
         ].join("\n");
       })
       .join("\n");
+    const hint =
+      failedIds
+        .map((id) => {
+          const node = nodes[id];
+          const { actual, expected } = collectNode(node);
+          return transposeHint(node.resolvedType, actual, expected, node.kind, node.tolerance);
+        })
+        .find(Boolean) ?? "";
     throw new Error(
-      `gpuTest "${name}" failed:\n${failures.map((f) => `  - ${f}`).join("\n")}\n\n${dump}`,
+      `gpuTest "${name}" failed:\n${failures.map((f) => `  - ${f}`).join("\n")}\n\n${dump}${hint}`,
     );
   }
+}
+
+/**
+ * When a matrix assertion fails, check whether transposing the CPU array turns
+ * it into a pass. TSL's `mat4(Matrix4)` / `mat3(Matrix3)` conversion transposes
+ * three.js's column-major `.elements`, while CPU array constants are consumed
+ * in TSL constructor order — a very common source of confusion.
+ */
+function transposeHint(
+  type: string | null,
+  actual: number[],
+  expected: number[],
+  kind: AssertionKind,
+  tolerance: number,
+): string {
+  if ((type !== "mat3" && type !== "mat4") || actual.length !== expected.length) return "";
+  const n = type === "mat3" ? 3 : 4;
+  const transposed = Array.from(
+    { length: n * n },
+    (_, row) => expected[(row % n) * n + Math.floor(row / n)],
+  );
+  if (!compareComponents(actual, transposed, kind, tolerance).every((r) => r.ok)) return "";
+  return (
+    `\nhint: TSL's ${type}(Matrix3/Matrix4) transposes three.js's .elements relative to TSL constructor order, ` +
+    `while CPU array expectations use TSL constructor order. Pass the transposed elements ` +
+    `(e.g. [e[0], e[${n}], ...]) or assert via a transform instead.`
+  );
 }
 
 /**
  * Run TSL assertions on the GPU, batching them into one compute dispatch
  * per requested backend.
  *
- * Supports scalars, vecN, mat3 and mat4. `fn` is called during graph build
- * and must be idempotent (it may run more than once). Unavailable backends
- * are soft-skipped; if none are available, the test fails.
+ * Supports scalars, vecN, mat3 and mat4. `fn` is called synchronously during
+ * graph build, must be idempotent (it may run more than once), and must not be
+ * async — returning a Promise is rejected instead of silently dropping
+ * assertions after `await`. Unavailable backends are soft-skipped; if none are
+ * available, the test fails.
  *
  * @param name - Test name used in error messages.
  * @param fn - Callback receiving the assertion API. May be invoked multiple

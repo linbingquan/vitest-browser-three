@@ -18,6 +18,44 @@ Manual cleanup is only needed when importing from the side-effect-free
 `vitest-browser-three/pure`: either register `afterAll(disposeRenderer)`
 yourself or use a Vitest setup file (see the Cleanup section in README.md).
 
+## Testing across three.js versions
+
+`.github/workflows/three-versions.yml` runs `npm test` in a matrix, one job
+per three.js version. The version list lives in
+`scripts/test-three-versions.mjs` (`DEFAULT_VERSIONS`); update it when the
+supported range or the `devDependencies.three` baseline changes. The suite
+passes on `0.184.0`–`0.188.0` under WebGL2 because every `storage()` node
+receives an explicit element count; without the count, three r0.184–r0.187
+registers duplicate transform-feedback varyings. The scheduled run adds
+whatever npm currently tags as `latest`, so new three.js releases show up as
+a failed job without a code change.
+
+Reproduce the matrix locally (installs each version with `--no-save
+--no-package-lock`, then restores the original version):
+
+```bash
+npm run test:three
+npm run test:three -- --versions 0.184.0,0.188.0
+npm run test:three -- --latest
+```
+
+Each CI job writes a pass/fail table to its job summary. Format and type
+checks still run once against the current devDependency in `ci.yml`; the
+matrix focuses on runtime browser tests.
+
+## Testing across Vitest versions
+
+`vitest` is declared as `^4.0.0 || ^5.0.0`. `ci.yml` runs the browser suite on
+the devDependency (currently Vitest 5), and a separate `vitest-4` job installs
+`vitest@4` + `@vitest/browser-playwright@4` with `--no-save` to verify the
+other major. Reproduce locally with:
+
+```bash
+npm install --no-save --no-package-lock vitest@4 @vitest/browser-playwright@4
+npm run typecheck && npm test
+npm install   # restore devDependencies
+```
+
 ## Release process
 
 Releases are published automatically by `.github/workflows/publish.yml`
@@ -35,8 +73,9 @@ using npm trusted publishing (OIDC) — no npm token is involved.
 3. The tag push triggers `publish.yml`: it validates the tag (semver format,
    matches package.json, on main, version not yet published), runs the full
    quality gate (format, lint, typecheck, browser-mode tests), publishes to
-   npm with provenance, and creates the GitHub Release from the CHANGELOG
-   section (plus a Full Changelog compare link).
+   npm with provenance, and creates the GitHub Release from the matching
+   CHANGELOG.md section. The exact tarball published to npm is also
+   attached to the Release.
 
 Notes:
 

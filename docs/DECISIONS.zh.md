@@ -77,6 +77,27 @@ QUnit 迁移至 Vitest），待上游毕业成正式 API 后再评估切换或�
   每次 pass 恰好只分发一个实例（如旧版单调用 gpuTest）时 instanceIndex
   恒为 0，必须用常量索引——两种模式不可混用，需按 dispatch 结构选择。
 
+### three r0.184–r0.187 未显式传 count 时 WebGL2 compute 注册重复 varying
+
+- **现象**：WebGL2 回退路径下，compute kernel 中若 `storage()` 节点未显式指定
+  元素数量，着色器链接会失败：
+  `Two transform feedback varyings specify the same output variable (nodeVarying0)`。
+  在 `GLSLNodeBuilder.registerTransform` 插桩可见每个 storage 节点的 `generate()`
+  执行了两次，同一个 `varyingName` 被 push 两次；最终 pipeline 的 `attributes`
+  为空，在本库表现为
+  `Cannot read properties of undefined (reading 'isStorageInstancedBufferAttribute')`。
+- **上游验证**：不引入本库、只用 three 写最小脚本（`storage(buffer, "vec4")` +
+  `Fn(...).compute()` + WebGL2）在 r0.187 可复现；显式传入元素数量
+  `storage(buffer, "vec4", count)` 后同一 kernel 在 r0.184–r0.187 正常链接并执行。
+- **修复**：库内所有 `storage()` 调用改为显式传入元素数量（`totalRows`）。
+  r0.188 也在上游修复了节点构建。`v0.0.1`–`v0.0.6` 原本就显式传 count，在
+  r0.184–r0.187 均通过；`v0.0.7` 在改为惰性创建 storage 时漏传 count，因此在
+  WebGL2 下要求 r0.188+（尽管其声明为 `three >=0.184.0`，见
+  `docs/guide/compatibility.md`）。
+- **影响**：最低支持 peer 仍为 `three >=0.184.0`，CI 矩阵覆盖 `0.184.0`、
+  `0.185.1`、`0.186.1`、`0.187.0`、`0.188.0`。用户在旧版 three 上自行调用
+  `storage()` 时也应显式传入 count。
+
 ### three r0.185 未使用 storage 节点破坏缓冲注册
 
 - **发现**：创建了但从未在 kernel 中使用的 storage 节点，会导致其他被使
@@ -205,8 +226,9 @@ QUnit 迁移至 Vitest），待上游毕业成正式 API 后再评估切换或�
 - `three` 与 `vitest` / `@vitest/*` 一律 external，绝不内联。
   早期构建曾通过传递性入口自动内联 vitest 内部包；现已通过
   `neverBundle` 配置加以保护。
-- `three >=0.184.0` 与 `vitest >=4.0.0` 声明为 peerDependencies；本库运行
-  时直接 import vitest，要求项目直接依赖它。
+- `three >=0.184.0` 与 `vitest ^4.0.0 || ^5.0.0` 声明为 peerDependencies；
+  本库运行时直接 import vitest，要求项目直接依赖它。CI 在 Vitest 4 与 5 上
+  都运行浏览器测试套件（唯一运行时接触点是 `afterAll`）。
 - 已禁用 `pack.exports` 自动生成：tsdown 的实验性 exports 元数据会重写
   package.json 的 `exports` 映射且丢失 `"types"` 条件，导致 TypeScript 消
   费者在 node16/nodenext/bundler 解析下找不到类型声明。改为手工维护

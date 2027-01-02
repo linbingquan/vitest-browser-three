@@ -12,7 +12,7 @@
 import type { WebGPURenderer, StorageInstancedBufferAttribute } from "three/webgpu";
 import type { BufferAttribute } from "three";
 import { readBufferAs } from "./readback.ts";
-import { getRenderer, type BackendName } from "./context.ts";
+import { assertBackend, getRenderer, type BackendName } from "./context.ts";
 
 export interface RawComputeTestOptions {
   /**
@@ -77,12 +77,29 @@ export interface RawComputeTestContext {
  * });
  * ```
  */
-export async function rawComputeTest(
+export function rawComputeTest(
+  name: string,
+  fn: (ctx: RawComputeTestContext) => Promise<void> | void,
+): Promise<void>;
+export function rawComputeTest(
   name: string,
   options: RawComputeTestOptions,
   fn: (ctx: RawComputeTestContext) => Promise<void> | void,
+): Promise<void>;
+export async function rawComputeTest(
+  name: string,
+  optionsOrFn: RawComputeTestOptions | ((ctx: RawComputeTestContext) => Promise<void> | void),
+  maybeFn?: (ctx: RawComputeTestContext) => Promise<void> | void,
 ): Promise<void> {
+  const options = typeof optionsOrFn === "function" ? {} : (optionsOrFn ?? {});
+  const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn;
+  if (typeof fn !== "function") {
+    throw new TypeError(
+      `[vitest-browser-three] rawComputeTest "${name}": callback must be a function.`,
+    );
+  }
   const { backend = "webgpu", requiredFeature } = options;
+  assertBackend(backend, `rawComputeTest "${name}"`);
 
   let renderer: WebGPURenderer;
   try {

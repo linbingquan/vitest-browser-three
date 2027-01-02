@@ -7,7 +7,7 @@ import { Node } from "three/webgpu";
 import type { NodeBuilderLike, NodeWithElement } from "../three-internals.ts";
 import type { AssertionKind } from "./compare.ts";
 import { MATRIX_LAYOUT } from "./constants.ts";
-import { padToVec4, toVar } from "./convert.ts";
+import { padToVec4, storageKindOf, toVar, type StorageKind } from "./convert.ts";
 
 type SetupBuilder = NodeBuilderLike & Parameters<Node["getNodeType"]>[0];
 
@@ -21,7 +21,7 @@ type SetupBuilder = NodeBuilderLike & Parameters<Node["getNodeType"]>[0];
  * many rows/components to read back per assertion.
  */
 export class AssertionNode extends Node {
-  writeColumn: (c: number, actualVec4: Node, expectedVec4: Node) => void;
+  writeColumn: (c: number, actualVec4: Node, expectedVec4: Node, kind: StorageKind) => void;
   value1: Node;
   value2: Node;
   kind: AssertionKind;
@@ -32,9 +32,10 @@ export class AssertionNode extends Node {
   resolvedType: string | null = null;
   resolvedColumns = 0;
   resolvedColumnLength = 0;
+  resolvedStorageKind: StorageKind = "float";
 
   constructor(
-    writeColumn: (c: number, actualVec4: Node, expectedVec4: Node) => void,
+    writeColumn: (c: number, actualVec4: Node, expectedVec4: Node, kind: StorageKind) => void,
     value1: Node,
     value2: Node,
     kind: AssertionKind,
@@ -85,9 +86,11 @@ export class AssertionNode extends Node {
       }
     }
 
+    const storageKind = storageKindOf(type1);
     this.resolvedType = type1;
     this.resolvedColumns = columns;
     this.resolvedColumnLength = columnLength;
+    this.resolvedStorageKind = storageKind;
 
     // Force evaluation ONCE before any If branch: a node referenced inside
     // multiple conditional branches can be cached in whichever branch builds
@@ -98,7 +101,12 @@ export class AssertionNode extends Node {
     for (let c = 0; c < columns; c++) {
       const col1 = matrixLayout !== undefined ? (v1 as unknown as NodeWithElement).element(c) : v1;
       const col2 = matrixLayout !== undefined ? (v2 as unknown as NodeWithElement).element(c) : v2;
-      this.writeColumn(c, padToVec4(col1, columnLength), padToVec4(col2, columnLength));
+      this.writeColumn(
+        c,
+        padToVec4(col1, columnLength, storageKind),
+        padToVec4(col2, columnLength, storageKind),
+        storageKind,
+      );
     }
 
     return undefined;

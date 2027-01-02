@@ -27,7 +27,7 @@ npm install -D @types/three
 
 > If you already have Vitest Browser Mode configured, skip step 2.
 >
-> **Note:** Tested with `vitest >= 4.0.0`, `playwright >= 1.62.0`, and `three >=0.184.0`.
+> **Note:** Tested with `vitest ^4.0.0 || ^5.0.0`, `playwright >= 1.62.0`, and `three >=0.184.0`.
 
 ## Quick Start
 
@@ -111,10 +111,31 @@ do not need to probe manually.
 
 ## Compatibility
 
-This library is developed and tested against `three >=0.184.0` (including r188)
-and `vitest >= 4.0.0`.
+This library supports `three >=0.184.0` (tested against `0.184.0`, `0.185.1`,
+`0.186.1`, `0.187.0`, `0.188.0`) and `vitest ^4.0.0 || ^5.0.0` (CI runs the
+browser suite on both Vitest 4 and 5).
 
-It declares `three >=0.184.0` and `vitest >=4.0.0` as peer dependencies to allow flexibility. If you upgrade to a newer version and encounter issues:
+three.js `0.184.0`–`0.187.0` are supported: the library passes an explicit
+element count to every `storage()` node, which avoids an upstream WebGL2 bug in
+those releases (`Two transform feedback varyings specify the same output
+variable`). The upstream fix landed in r188. `v0.0.8` restores the workaround;
+released `v0.0.7` predates it and requires `three >=0.188.0` on WebGL2 despite
+its declared peer range. See the [compatibility matrix](./docs/guide/compatibility.md)
+for per-release details.
+
+The full browser test suite runs in CI against each supported three.js release
+(`0.184.0`, `0.185.1`, `0.186.1`, `0.187.0`, `0.188.0`) via
+`.github/workflows/three-versions.yml`; a weekly scheduled run also checks the
+latest published three.js version. You can run the same matrix locally with:
+
+```bash
+npm run test:three
+# or a subset / the latest release
+npm run test:three -- --versions 0.184.0,0.188.0
+npm run test:three -- --latest
+```
+
+It declares `three >=0.184.0` and `vitest ^4.0.0 || ^5.0.0` as peer dependencies to allow flexibility. If you upgrade to a newer version and encounter issues:
 
 1. Check the runtime error messages for clues
 2. Consider pinning the dependency temporarily

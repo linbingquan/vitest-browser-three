@@ -2,6 +2,31 @@
 
 > **Scope**: Diagnosing and fixing **failing** tests. For writing robust tests in the first place, see [best-practices.md](./best-practices.md).
 
+## WebGL2 error: "Two transform feedback varyings specify the same output variable"
+
+With three.js `0.184.0`–`0.187.0` on the WebGL2 fallback, a compute kernel that
+creates a `storage()` node **without an explicit element count** makes three.js
+register the same transform-feedback varying twice:
+
+```
+THREE.WebGLProgram: Shader Error 0 - VALIDATE_STATUS false
+Program Info Log: Two transform feedback varyings specify the same output variable (nodeVarying0).
+```
+
+In this library it surfaces as
+`Cannot read properties of undefined (reading 'isStorageInstancedBufferAttribute')`.
+
+- **Affected release**: `vitest-browser-three@0.0.7` declared `three >=0.184.0`
+  but requires `three >=0.188.0` on WebGL2, because it dropped the explicit
+  count when storage creation became lazy. `v0.0.1`–`v0.0.6` are unaffected.
+- **Fixed in**: `vitest-browser-three@0.0.8` passes an explicit element count
+  to every `storage()` call, restoring `0.184.0`–`0.187.0` support. three.js
+  r188 also fixed the bug upstream.
+- **Workaround**: upgrade to `vitest-browser-three@0.0.8`. If you must stay on
+  `0.0.7`, use `three@0.188.0` or newer (or `v0.0.6`). If you create
+  `storage()` nodes yourself on old three, pass the count explicitly:
+  `storage(buffer, "vec4", count)`.
+
 ## Checking Backend Availability
 
 The library [soft-skips](./configuration.md#backend-selection) backends that fail to initialize, so a "green" test suite does not guarantee the GPU pipeline actually executed. Use `isBackendAvailable()` to check whether a backend can initialize:
