@@ -71,3 +71,12 @@ to the exact matching `vitest` version, so only `vitest` is passed to the
 compat script; it installs the matching provider automatically. CI runs the
 minimum cell and the latest Vitest 4/5 cells in `.github/workflows/ci.yml`,
 and the scheduled weekly run resolves `latest` versions fresh.
+
+The full browser test suite also runs in CI against each supported three.js
+release (`0.184.0`, `0.185.1`, `0.186.1`, `0.187.0`, `0.188.0`) via the
+`three.js version matrix` jobs; a weekly scheduled run adds the latest
+published three.js version.
+
+If you upgrade and encounter issues, check the runtime error messages for
+clues, consider pinning the dependency temporarily, and open an issue with your
+three.js/Vitest/Playwright versions if you believe it is a bug.

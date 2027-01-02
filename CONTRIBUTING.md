@@ -16,7 +16,8 @@ on import. Do **not** add hand-written `afterAll` blocks in those files.
 
 Manual cleanup is only needed when importing from the side-effect-free
 `vitest-browser-three/pure`: either register `afterAll(disposeRenderer)`
-yourself or use a Vitest setup file (see the Cleanup section in README.md).
+yourself or use a Vitest setup file (see the [Renderer Cleanup](docs/guide/configuration.md#renderer-cleanup)
+section in the configuration guide).
 
 ## Testing across three.js versions
 
