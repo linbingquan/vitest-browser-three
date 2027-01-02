@@ -15,7 +15,7 @@ npm install -D @types/three
 
 > If you already have Vitest Browser Mode configured, skip step 2.
 >
-> **Note:** Tested with Vitest 4.x/5.x, Playwright, and `three >=0.184.0`.
+> **Note:** Tested with Vitest 4.x/5.x, Playwright >= 1.62.0, and `three >=0.184.0`. Install `@vitest/browser-playwright` at the same version as `vitest` (Vitest 4 with `@4`, Vitest 5 with `@5`); `@vitest/browser` is installed automatically as its dependency.
 
 ## Configure Vitest Browser Mode
 

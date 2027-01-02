@@ -4,6 +4,14 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly check against upstream `latest` releases, so a new release is
+    # reported even when no code changed.
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,7 +28,7 @@ jobs:
           node-version: "lts/*"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install Playwright chromium
         run: npx playwright install chromium --with-deps
@@ -34,9 +42,30 @@ jobs:
       - name: Build
         run: npm run build
 
-  vitest-4:
-    name: Vitest 4 compatibility
+  compat:
+    name: compat (${{ matrix.name }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Lowest versions allowed by package.json / README:
+          # vitest 4.0.0 needs vite ^6 || ^7 (vite 8 is not supported yet).
+          - name: minimum
+            vitest: "4.0.0"
+            playwright: "1.62.0"
+            vite: "7"
+            three: "0.184.0"
+          # Latest supported majors, resolved at run time so new releases are
+          # picked up without editing this file. The provider version always
+          # tracks the resolved vitest version (exact peer dependency).
+          - name: vitest-4-latest
+            vitest: "4"
+            playwright: "latest"
+          - name: vitest-5-latest
+            vitest: "5"
+            playwright: "latest"
     steps:
       - uses: actions/checkout@v6
 
@@ -45,16 +74,65 @@ jobs:
           node-version: "lts/*"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Install Vitest 4
-        run: npm install --no-save --no-package-lock --no-audit --no-fund vitest@4 @vitest/browser-playwright@4
+      - name: Test compatibility combination
+        env:
+          VITEST_SPEC: ${{ matrix.vitest }}
+          PLAYWRIGHT_SPEC: ${{ matrix.playwright }}
+          VITE_SPEC: ${{ matrix.vite }}
+          THREE_SPEC: ${{ matrix.three }}
+        run: |
+          set -euo pipefail
+          args=(--vitest "$VITEST_SPEC" --playwright "$PLAYWRIGHT_SPEC")
+          if [ -n "${VITE_SPEC:-}" ]; then args+=(--vite "$VITE_SPEC"); fi
+          if [ -n "${THREE_SPEC:-}" ]; then args+=(--three "$THREE_SPEC"); fi
+          node scripts/test-compat.mjs "${args[@]}"
+
+  three-versions:
+    name: three.js version matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+
+      - name: Build version matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            matrix="$(node scripts/test-three-versions.mjs --matrix --latest)"
+          else
+            matrix="$(node scripts/test-three-versions.mjs --matrix)"
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  three-test:
+    name: three@${{ matrix.three }}
+    needs: three-versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        three: ${{ fromJSON(needs.three-versions.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Install Playwright chromium
         run: npx playwright install chromium --with-deps
 
-      - name: Check types against Vitest 4
-        run: npm run typecheck
-
-      - name: Test (browser mode, Vitest 4)
-        run: npm test
+      - name: Test against three@${{ matrix.three }}
+        run: node scripts/test-three-versions.mjs --version "${{ matrix.three }}"

@@ -56,8 +56,18 @@ when storage creation became lazy. `v0.0.8` restores the explicit count, so
 # current dev tree against every supported three.js version
 npm run test:three
 
-# current dev tree against Vitest 4
-npm install --no-save --no-package-lock vitest@4 @vitest/browser-playwright@4
-npm run typecheck && npm test
-npm install   # restore devDependencies
+# minimum supported Vitest / Playwright / three stack
+npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7 --three 0.184.0
+
+# latest supported Vitest majors (provider version tracks vitest exactly)
+npm run test:compat -- --vitest 4 --playwright latest
+npm run test:compat -- --vitest 5 --playwright latest
+
+npm ci   # restore devDependencies after --no-save installs
 ```
+
+`@vitest/browser-playwright` (and its `@vitest/browser` dependency) is pinned
+to the exact matching `vitest` version, so only `vitest` is passed to the
+compat script; it installs the matching provider automatically. CI runs the
+minimum cell and the latest Vitest 4/5 cells in `.github/workflows/ci.yml`,
+and the scheduled weekly run resolves `latest` versions fresh.

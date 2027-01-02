@@ -27,7 +27,7 @@ npm install -D @types/three
 
 > If you already have Vitest Browser Mode configured, skip step 2.
 >
-> **Note:** Tested with `vitest ^4.0.0 || ^5.0.0`, `playwright >= 1.62.0`, and `three >=0.184.0`.
+> **Note:** Tested with `vitest ^4.0.0 || ^5.0.0`, `playwright >= 1.62.0`, and `three >=0.184.0`. Install `@vitest/browser-playwright` at the same version as `vitest` (Vitest 4 requires `@vitest/browser-playwright@4`, Vitest 5 requires `@vitest/browser-playwright@5`); `@vitest/browser` is pulled in automatically.
 
 ## Quick Start
 
@@ -125,15 +125,25 @@ its declared peer range. `v0.0.7` is deprecated on npm (2027-01-02); upgrade to
 for per-release details.
 
 The full browser test suite runs in CI against each supported three.js release
-(`0.184.0`, `0.185.1`, `0.186.1`, `0.187.0`, `0.188.0`) via
-`.github/workflows/three-versions.yml`; a weekly scheduled run also checks the
-latest published three.js version. You can run the same matrix locally with:
+(`0.184.0`, `0.185.1`, `0.186.1`, `0.187.0`, `0.188.0`) via the
+`three.js version matrix` jobs in `.github/workflows/ci.yml`; a weekly scheduled
+run also checks the latest published three.js version. The same workflow tests
+the lowest supported stack (Vitest 4.0.0, Playwright 1.62.0, three 0.184.0) and
+the latest Vitest 4 and 5 releases. You can run a three.js matrix locally with:
 
 ```bash
 npm run test:three
 # or a subset / the latest release
 npm run test:three -- --versions 0.184.0,0.188.0
 npm run test:three -- --latest
+```
+
+To reproduce a Vitest/Playwright/three combination locally (run `npm ci`
+afterwards to restore devDependencies):
+
+```bash
+npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7 --three 0.184.0
+npm run test:compat -- --vitest 5 --playwright latest
 ```
 
 It declares `three >=0.184.0` and `vitest ^4.0.0 || ^5.0.0` as peer dependencies to allow flexibility. If you upgrade to a newer version and encounter issues:

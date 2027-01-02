@@ -20,8 +20,8 @@ yourself or use a Vitest setup file (see the Cleanup section in README.md).
 
 ## Testing across three.js versions
 
-`.github/workflows/three-versions.yml` runs `npm test` in a matrix, one job
-per three.js version. The version list lives in
+`.github/workflows/ci.yml` (`three-versions` + `three-test` jobs) runs `npm test`
+in a matrix, one job per three.js version. The version list lives in
 `scripts/test-three-versions.mjs` (`DEFAULT_VERSIONS`); update it when the
 supported range or the `devDependencies.three` baseline changes. The suite
 passes on `0.184.0`–`0.188.0` under WebGL2 because every `storage()` node
@@ -45,15 +45,21 @@ matrix focuses on runtime browser tests.
 
 ## Testing across Vitest versions
 
-`vitest` is declared as `^4.0.0 || ^5.0.0`. `ci.yml` runs the browser suite on
-the devDependency (currently Vitest 5), and a separate `vitest-4` job installs
-`vitest@4` + `@vitest/browser-playwright@4` with `--no-save` to verify the
-other major. Reproduce locally with:
+`vitest` is declared as `^4.0.0 || ^5.0.0`. `@vitest/browser-playwright` and
+`@vitest/browser` require the exact matching `vitest` version, so the
+`compat` job in `ci.yml` derives the provider version from the resolved
+`vitest` version. The matrix runs three cells: the lowest supported stack
+(`vitest@4.0.0`, `@vitest/browser-playwright@4.0.0`, `playwright@1.62.0`,
+`vite@7`, `three@0.184.0`), plus the latest Vitest 4 and latest Vitest 5 with
+the latest Playwright. On the scheduled run, `latest` specs resolve fresh
+releases automatically; a weekly failed job reports upstream breakage without
+a code change. Reproduce a cell locally with:
 
 ```bash
-npm install --no-save --no-package-lock vitest@4 @vitest/browser-playwright@4
-npm run typecheck && npm test
-npm install   # restore devDependencies
+npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7 --three 0.184.0
+npm run test:compat -- --vitest 4 --playwright latest
+npm run test:compat -- --vitest 5 --playwright latest
+npm ci   # restore devDependencies (the script installs with --no-save)
 ```
 
 ## Release process
