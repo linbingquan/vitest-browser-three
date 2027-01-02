@@ -1,10 +1,20 @@
-/// <reference types="vitest/config" />
-
-import { defineConfig } from "vite";
+import { configDefaults, defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
 
+const requireBackends = (process.env.REQUIRE_BACKENDS ?? "")
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean);
+
 export default defineConfig({
+  define: {
+    // Exposes REQUIRE_BACKENDS to browser tests; test/backend.test.ts fails if
+    // any listed backend is unavailable instead of silently soft-skipping it.
+    __REQUIRE_BACKENDS__: JSON.stringify(requireBackends),
+  },
   test: {
+    // Pure Node tests live in test/unit and run via vitest.unit.config.ts.
+    exclude: [...configDefaults.exclude, "test/unit/**"],
     browser: {
       enabled: true,
       headless: true,

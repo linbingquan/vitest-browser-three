@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { closeRelCompare, closeAbsCompare, compareComponents } from "../src/assert/compare.ts";
+import { closeRelCompare, closeAbsCompare, compareComponents } from "../../src/assert/compare.ts";
 
 describe("closeRelCompare", () => {
   it("passes when actual equals expected", () => {

@@ -103,8 +103,8 @@ jobs:
       - name: Install Playwright chromium
         run: npx playwright install chromium --with-deps
 
-      - name: Test (browser mode, WebGPU + WebGL2)
-        run: npm test
+      - name: Test (unit + browser mode, WebGPU + WebGL2, no unexpected skips)
+        run: npm run test:ci
 
       - name: Build
         run: npm run build

@@ -52,7 +52,9 @@
   "scripts": {
     "build": "tsdown",
     "dev": "tsdown --watch",
-    "test": "vitest run",
+    "test": "npm run test:unit && vitest run",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
+    "test:ci": "node scripts/run-tests.mjs",
     "test:three": "node scripts/test-three-versions.mjs",
     "test:compat": "node scripts/test-compat.mjs",
     "check": "oxlint && oxfmt --check",

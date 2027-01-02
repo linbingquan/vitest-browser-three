@@ -185,7 +185,7 @@ function main() {
 
   let status = "passed";
   if (options.test) {
-    for (const script of ["typecheck", "test"]) {
+    for (const script of ["typecheck", "test:ci"]) {
       const result = runNpm(["run", script]);
       if (result.status !== 0) {
         status = `${script} failed (exit ${result.status})`;

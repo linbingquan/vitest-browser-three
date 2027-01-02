@@ -167,7 +167,7 @@ function main() {
 
       console.log(`\n=== three@${actualVersion ?? version}: running tests ===`);
       const startedAt = performance.now();
-      const result = runNpm(["test"]);
+      const result = runNpm(["run", "test:ci"]);
       const duration = (performance.now() - startedAt) / 1000;
       const ok = result.status === 0;
       rows.push({

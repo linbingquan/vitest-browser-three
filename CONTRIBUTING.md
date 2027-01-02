@@ -3,12 +3,36 @@
 ## Development Setup
 
 ```bash
-npm install     # install dependencies
-npm run check   # format + lint
-npm run test    # browser-mode tests (requires playwright chromium)
+npm install         # install dependencies
+npm run check       # format + lint
+npm run test:unit   # pure Node tests (no GPU required)
+npm run test:ci     # CI gate: unit + browser tests, fails on unexpected skips
 ```
 
+`npm test` runs the unit tests followed by the browser suite in
+`test/*.test.ts`. `npm run test:ci` runs the same suites through
+`scripts/run-tests.mjs`, requires both `webgpu` and `webgl` backends by default
+(override with `REQUIRE_BACKENDS=...`), and also fails when any test was
+skipped beyond the explicit allowlist, so it is the command CI and the
+compatibility matrices use.
+
 ## Testing conventions
+
+- **Pure unit tests** live in `test/unit/*.test.ts` and run in Node via
+  `vitest.unit.config.ts` (`npm run test:unit`). They must not need a GPU
+  backend or import the default library entry at runtime. Comparison math and
+  shader-error hook handling belong here.
+- **Browser-mode GPU tests** live at `test/*.test.ts` and require a Chromium
+  with working WebGPU/WebGL2 backends (`vite.config.ts`). `test/unit/**` is
+  excluded from that config.
+- **No silent skips.** GPU-only tests use `it.skipIf(!webgpuAvailable)` /
+  `describe.skipIf(...)`, which turns into a skipped test when a backend is
+  missing. `scripts/run-tests.mjs` fails on any skipped test unless it matches
+  `ALLOWED_SKIPS` (only the intentional "when WebGPU is unavailable" test).
+  When adding a test that must skip in a fully capable environment, add an
+  entry with a reason there; otherwise the CI job fails and lists the skipped
+  tests. A local `vitest run -t ...` that reports `N passed | M skipped` is
+  not GPU validation.
 
 Tests that import from the default entry (`../src/index.ts`) get per-file GPU
 renderer cleanup automatically — the entry registers `afterAll(disposeRenderer)`
@@ -21,8 +45,8 @@ section in the configuration guide).
 
 ## Testing across three.js versions
 
-`.github/workflows/ci.yml` (`three-versions` + `three-test` jobs) runs `npm test`
-in a matrix, one job per three.js version. The version list lives in
+`.github/workflows/ci.yml` (`three-versions` + `three-test` jobs) runs
+`npm run test:ci` in a matrix, one job per three.js version. The version list lives in
 `scripts/test-three-versions.mjs` (`DEFAULT_VERSIONS`); update it when the
 supported range or the `devDependencies.three` baseline changes. The suite
 passes on `0.184.0`–`0.188.0` under WebGL2 because every `storage()` node
@@ -39,6 +63,19 @@ npm run test:three
 npm run test:three -- --versions 0.184.0,0.188.0
 npm run test:three -- --latest
 ```
+
+Before pushing changes to shader generation, TSL builders, backend handling, or
+error reporting, run the oldest and newest supported three.js versions at
+minimum (`npm run test:three -- --versions 0.184.0,0.188.0`), or reproduce the
+lowest compatibility cell:
+
+```bash
+npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7 --three 0.184.0
+```
+
+Upstream behavior can differ across supported versions (for example three
+r0.184 does not report WebGPU compute pipeline errors at all), so a regression
+test that passes on the devDependency's three version is not enough.
 
 Each CI job writes a pass/fail table to its job summary. Format and type
 checks still run once against the current devDependency in `ci.yml`; the
@@ -62,6 +99,13 @@ npm run test:compat -- --vitest 4 --playwright latest
 npm run test:compat -- --vitest 5 --playwright latest
 npm ci   # restore devDependencies (the script installs with --no-save)
 ```
+
+For browser tests to exercise SwiftShader/Vulkan in restricted containers,
+install Chromium with its system dependencies (`npx playwright install chromium
+--with-deps`). If a backend still fails to initialize, the browser suite fails
+and `npm run test:ci` lists the skipped GPU tests; do not count that run as
+validation of GPU behavior — verify in CI or an environment with working
+WebGPU/WebGL2 backends.
 
 ## Release process
 

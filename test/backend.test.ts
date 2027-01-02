@@ -3,6 +3,17 @@ import { float, sin, vec3 } from "three/tsl";
 import { gpuTest, gpuFuzzTest, isBackendAvailable, DEFAULT_BACKENDS } from "../src/index.ts";
 
 describe("multi-backend support", () => {
+  it("provides every backend required by REQUIRE_BACKENDS", async () => {
+    for (const backend of __REQUIRE_BACKENDS__) {
+      const available = await isBackendAvailable(backend as "webgpu" | "webgl");
+      if (!available) {
+        throw new Error(
+          `Required GPU backend "${backend}" is unavailable (REQUIRE_BACKENDS=${__REQUIRE_BACKENDS__.join(",")}).`,
+        );
+      }
+    }
+  });
+
   it("probes at least one usable backend in this environment", async () => {
     const webgpu = await isBackendAvailable("webgpu");
     const webgl = await isBackendAvailable("webgl");
