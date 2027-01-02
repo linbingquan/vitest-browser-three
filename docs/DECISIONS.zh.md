@@ -226,9 +226,11 @@ QUnit 迁移至 Vitest），待上游毕业成正式 API 后再评估切换或�
 - `three` 与 `vitest` / `@vitest/*` 一律 external，绝不内联。
   早期构建曾通过传递性入口自动内联 vitest 内部包；现已通过
   `neverBundle` 配置加以保护。
-- `three >=0.184.0` 与 `vitest ^4.0.0 || ^5.0.0` 声明为 peerDependencies；
+- `three >=0.184.0` 与 `vitest ^4.1.0 || ^5.0.0` 声明为 peerDependencies；
   本库运行时直接 import vitest，要求项目直接依赖它。CI 在 Vitest 4 与 5 上
-  都运行浏览器测试套件（唯一运行时接触点是 `afterAll`）。
+  都运行浏览器测试套件（唯一运行时接触点是 `afterAll`）。不支持 Vitest 4.0.x：
+  `vitest@4.0.0` 会拒绝 Vite 7.2 起使用的 `getBuiltins` module-runner 请求，
+  为了它固定旧版 Vite 不划算。
 - 已禁用 `pack.exports` 自动生成：tsdown 的实验性 exports 元数据会重写
   package.json 的 `exports` 映射且丢失 `"types"` 条件，导致 TypeScript 消
   费者在 node16/nodenext/bundler 解析下找不到类型声明。改为手工维护

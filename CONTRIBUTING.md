@@ -70,7 +70,7 @@ minimum (`npm run test:three -- --versions 0.184.0,0.188.0`), or reproduce the
 lowest compatibility cell:
 
 ```bash
-npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7.0.0 --three 0.184.0
+npm run test:compat -- --vitest 4.1.0 --playwright 1.62.0 --vite 7 --three 0.184.0
 ```
 
 Upstream behavior can differ across supported versions (for example three
@@ -83,20 +83,21 @@ matrix focuses on runtime browser tests.
 
 ## Testing across Vitest versions
 
-`vitest` is declared as `^4.0.0 || ^5.0.0`. `@vitest/browser-playwright` and
+`vitest` is declared as `^4.1.0 || ^5.0.0`. `@vitest/browser-playwright` and
 `@vitest/browser` require the exact matching `vitest` version, so the
 `compat` job in `ci.yml` derives the provider version from the resolved
 `vitest` version. The matrix runs three cells: the lowest supported stack
-(`vitest@4.0.0`, `@vitest/browser-playwright@4.0.0`, `playwright@1.62.0`,
-`vite@7.0.0`, `three@0.184.0`), plus the latest Vitest 4 and latest Vitest 5 with
-the latest Playwright. The minimum cell pins `vite@7.0.0` because Vitest 4.0.0
-rejects Vite's `getBuiltins` module-runner request introduced in Vite 7.2.0
-(`Unknown method: getBuiltins`; fixed in Vitest 4.0.1). On the scheduled run,
-`latest` specs resolve fresh releases automatically; a weekly failed job reports
-upstream breakage without a code change. Reproduce a cell locally with:
+(`vitest@4.1.0`, `@vitest/browser-playwright@4.1.0`, `playwright@1.62.0`,
+`vite@7`, `three@0.184.0`), plus the latest Vitest 4 and latest Vitest 5 with
+the latest Playwright. Vitest 4.0.x is excluded: `vitest@4.0.0` rejects
+Vite's `getBuiltins` module-runner request introduced in Vite 7.2.0
+(`Unknown method: getBuiltins`), so the 4.1 floor avoids pinning Vite to 7.0.x
+for a single broken patch release. On the scheduled run, `latest` specs accept
+fresh releases automatically; a weekly failed job reports upstream breakage
+without a code change. Reproduce a cell locally with:
 
 ```bash
-npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7.0.0 --three 0.184.0
+npm run test:compat -- --vitest 4.1.0 --playwright 1.62.0 --vite 7 --three 0.184.0
 npm run test:compat -- --vitest 4 --playwright latest
 npm run test:compat -- --vitest 5 --playwright latest
 npm ci   # restore devDependencies (the script installs with --no-save)

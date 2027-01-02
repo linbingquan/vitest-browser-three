@@ -25,8 +25,9 @@ released tag's own browser test suite against every three.js version listed.
 used to run the tests above. Releases `v0.0.1`–`v0.0.5` were developed against
 Vitest 4.1.x and `v0.0.6`–`v0.0.7` against Vitest 5.x; all of them declare
 `vitest >=4.0.0`. `v0.0.8` declares `vitest ^4.0.0 || ^5.0.0` and was verified
-on both 4.1.12 and 5.1.2. Unreleased changes on `dev` are verified with the
-same matrix before each release (`npm run test:three`); see `CHANGELOG.md`.
+on both 4.1.12 and 5.1.2. Unreleased changes on `dev` raise the peer range to
+`vitest ^4.1.0 || ^5.0.0` and are verified with the same matrix before each
+release (`npm run test:three`); see `CHANGELOG.md`.
 
 ## Notes on v0.0.7 and three.js 0.184.0–0.187.0
 
@@ -49,7 +50,7 @@ and `CHANGELOG.md`.
 npm run test:three
 
 # minimum supported Vitest / Playwright / three stack
-npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7.0.0 --three 0.184.0
+npm run test:compat -- --vitest 4.1.0 --playwright 1.62.0 --vite 7 --three 0.184.0
 
 # latest supported Vitest majors (provider version tracks vitest exactly)
 npm run test:compat -- --vitest 4 --playwright latest
@@ -61,10 +62,11 @@ npm ci   # restore devDependencies after --no-save installs
 `@vitest/browser-playwright` (and its `@vitest/browser` dependency) is pinned
 to the exact matching `vitest` version, so only `vitest` is passed to the
 compat script; it installs the matching provider automatically. The minimum
-cell pins `vite@7.0.0` because Vitest 4.0.0 cannot run with Vite >= 7.2
-(`Unknown method: getBuiltins`; fixed in Vitest 4.0.1). CI runs the
-minimum cell and the latest Vitest 4/5 cells in `.github/workflows/ci.yml`,
-and the scheduled weekly run resolves `latest` versions fresh.
+supported Vitest is `4.1.0`: `vitest@4.0.0` cannot run with Vite >= 7.2
+(`Unknown method: getBuiltins`; fixed in Vitest 4.0.1), and supporting such an
+old patch would force pinning an outdated Vite. CI runs the minimum cell and
+the latest Vitest 4/5 cells in `.github/workflows/ci.yml`, and the scheduled
+weekly run resolves `latest` versions fresh.
 
 The full browser test suite also runs in CI against each supported three.js
 release (`0.184.0`, `0.185.1`, `0.186.1`, `0.187.0`, `0.188.0`) via the

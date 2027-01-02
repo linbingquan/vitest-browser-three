@@ -264,10 +264,12 @@ must be refactored into explicit parameters.
 - `three` and `vitest` / `@vitest/*` are always external and never inlined.
   An early build once auto-inlined vitest internals through a transitive
   entry; this is now guarded by the `neverBundle` config.
-- `three >=0.184.0` and `vitest ^4.0.0 || ^5.0.0` are declared as
+- `three >=0.184.0` and `vitest ^4.1.0 || ^5.0.0` are declared as
   peerDependencies; the library imports vitest at runtime, so consumers must
   have vitest installed directly. CI runs the browser suite on both Vitest 4
-  and 5 (the only runtime touchpoint is `afterAll`).
+  and 5 (the only runtime touchpoint is `afterAll`). Vitest 4.0.x is excluded:
+  `vitest@4.0.0` rejects the `getBuiltins` module-runner request used since
+  Vite 7.2, so supporting it would mean pinning an outdated Vite.
 - `pack.exports` auto-generation is disabled: tsdown's experimental exports
   metadata rewrites the package.json `exports` map without the `"types"`
   conditions, breaking TypeScript consumers under node16/nodenext/bundler

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `peerDependencies.vitest` is now `^4.1.0 || ^5.0.0` (previously
+  `^4.0.0 || ^5.0.0`): `vitest@4.0.0` fails with Vite >= 7.2
+  (`Unknown method: getBuiltins`). The CI minimum cell now tests
+  `vitest@4.1.0` with Vite 7 instead of pinning `vite@7.0.0`.
 - `v0.0.7` is now marked deprecated on npm: its WebGL2 fallback requires
   `three >=0.188.0` despite the declared peer range. `README.md` and the
   compatibility matrix record the deprecation and point users to `v0.0.8`.

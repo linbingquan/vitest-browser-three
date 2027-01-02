@@ -27,7 +27,7 @@ npm install -D @types/three
 
 > If you already have Vitest Browser Mode configured, skip step 2.
 >
-> **Note:** Tested with `vitest ^4.0.0 || ^5.0.0`, `playwright >= 1.62.0`, and
+> **Note:** Tested with `vitest ^4.1.0 || ^5.0.0`, `playwright >= 1.62.0`, and
 > `three >=0.184.0`. Install `@vitest/browser-playwright` at the same version
 > as `vitest` (Vitest 4 requires `@vitest/browser-playwright@4`, Vitest 5
 > requires `@vitest/browser-playwright@5`); `@vitest/browser` is pulled in
@@ -68,7 +68,7 @@ it("fuzz testing", async () => {
 
 ## Compatibility
 
-Supports `three >=0.184.0` and `vitest ^4.0.0 || ^5.0.0` with Playwright
+Supports `three >=0.184.0` and `vitest ^4.1.0 || ^5.0.0` with Playwright
 `>= 1.62.0`. See the [compatibility matrix](./docs/guide/compatibility.md) for
 per-release details and verified versions.
 

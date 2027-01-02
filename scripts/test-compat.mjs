@@ -8,7 +8,7 @@
  * resolved `vitest` version instead of being passed separately.
  *
  * Local usage:
- *   node scripts/test-compat.mjs --vitest 4.0.0 --playwright 1.62.0 --vite 7.0.0 --three 0.184.0
+ *   node scripts/test-compat.mjs --vitest 4.1.0 --playwright 1.62.0 --vite 7 --three 0.184.0
  *   node scripts/test-compat.mjs --vitest 4 --playwright latest
  *   npm run test:compat -- --vitest 5 --playwright latest
  *
@@ -80,7 +80,7 @@ function parseArgs(argv) {
   }
 
   if (!options.vitest) {
-    throw new Error("--vitest <spec> is required (e.g. --vitest 4 or --vitest 4.0.0)");
+    throw new Error("--vitest <spec> is required (e.g. --vitest 4 or --vitest 4.1.0)");
   }
   return options;
 }
