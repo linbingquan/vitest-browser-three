@@ -49,7 +49,7 @@ and `CHANGELOG.md`.
 npm run test:three
 
 # minimum supported Vitest / Playwright / three stack
-npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7 --three 0.184.0
+npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7.0.0 --three 0.184.0
 
 # latest supported Vitest majors (provider version tracks vitest exactly)
 npm run test:compat -- --vitest 4 --playwright latest
@@ -60,7 +60,9 @@ npm ci   # restore devDependencies after --no-save installs
 
 `@vitest/browser-playwright` (and its `@vitest/browser` dependency) is pinned
 to the exact matching `vitest` version, so only `vitest` is passed to the
-compat script; it installs the matching provider automatically. CI runs the
+compat script; it installs the matching provider automatically. The minimum
+cell pins `vite@7.0.0` because Vitest 4.0.0 cannot run with Vite >= 7.2
+(`Unknown method: getBuiltins`; fixed in Vitest 4.0.1). CI runs the
 minimum cell and the latest Vitest 4/5 cells in `.github/workflows/ci.yml`,
 and the scheduled weekly run resolves `latest` versions fresh.
 

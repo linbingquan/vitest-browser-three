@@ -70,7 +70,7 @@ minimum (`npm run test:three -- --versions 0.184.0,0.188.0`), or reproduce the
 lowest compatibility cell:
 
 ```bash
-npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7 --three 0.184.0
+npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7.0.0 --three 0.184.0
 ```
 
 Upstream behavior can differ across supported versions (for example three
@@ -88,13 +88,15 @@ matrix focuses on runtime browser tests.
 `compat` job in `ci.yml` derives the provider version from the resolved
 `vitest` version. The matrix runs three cells: the lowest supported stack
 (`vitest@4.0.0`, `@vitest/browser-playwright@4.0.0`, `playwright@1.62.0`,
-`vite@7`, `three@0.184.0`), plus the latest Vitest 4 and latest Vitest 5 with
-the latest Playwright. On the scheduled run, `latest` specs resolve fresh
-releases automatically; a weekly failed job reports upstream breakage without
-a code change. Reproduce a cell locally with:
+`vite@7.0.0`, `three@0.184.0`), plus the latest Vitest 4 and latest Vitest 5 with
+the latest Playwright. The minimum cell pins `vite@7.0.0` because Vitest 4.0.0
+rejects Vite's `getBuiltins` module-runner request introduced in Vite 7.2.0
+(`Unknown method: getBuiltins`; fixed in Vitest 4.0.1). On the scheduled run,
+`latest` specs resolve fresh releases automatically; a weekly failed job reports
+upstream breakage without a code change. Reproduce a cell locally with:
 
 ```bash
-npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7 --three 0.184.0
+npm run test:compat -- --vitest 4.0.0 --playwright 1.62.0 --vite 7.0.0 --three 0.184.0
 npm run test:compat -- --vitest 4 --playwright latest
 npm run test:compat -- --vitest 5 --playwright latest
 npm ci   # restore devDependencies (the script installs with --no-save)

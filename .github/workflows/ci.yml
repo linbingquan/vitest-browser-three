@@ -51,11 +51,14 @@ jobs:
       matrix:
         include:
           # Lowest versions allowed by package.json / README:
-          # vitest 4.0.0 needs vite ^6 || ^7 (vite 8 is not supported yet).
+          # vitest 4.0.0 needs vite ^6 || ^7.
+          # Pin vite 7.0.0 rather than the latest 7.x: vitest 4.0.0 rejects
+          # Vite's `getBuiltins` module-runner request introduced in vite 7.2.0
+          # ("Unknown method: getBuiltins"), fixed in vitest 4.0.1.
           - name: minimum
             vitest: "4.0.0"
             playwright: "1.62.0"
-            vite: "7"
+            vite: "7.0.0"
             three: "0.184.0"
           # Latest supported majors, resolved at run time so new releases are
           # picked up without editing this file. The provider version always
