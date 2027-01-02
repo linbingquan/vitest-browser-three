@@ -10,6 +10,7 @@ import { padToVec4, storageKindOf, toVec4, type StorageKind } from "./assert/con
 import type { NodeBuilderLike } from "./three-internals.ts";
 import { formatFloat } from "./assert/format.ts";
 import { closeRelCompare, closeAbsCompare } from "./assert/compare.ts";
+import { captureShaderErrors } from "./shader-errors.ts";
 
 /**
  * How to interpret a tolerance value for fuzz comparison.
@@ -254,89 +255,94 @@ async function runFuzzBackend(
   // Bare instanceIndex addressing: the only pattern transform-feedback
   // backends (WebGL2 fallback) support reliably. Last row reserved
   // for canary (see randomCanaryValue() for stale-kernel vulnerability).
-  await renderer.computeAsync(
-    Fn(() => {
-      resolvedKind = null;
-      resolvedOutputCount = 0;
-
-      If(instanceIndex.equal(canaryRow), () => {
-        canaryStorage.element(instanceIndex).assign(vec4(canaryValue, 0, 0, 0));
-      });
-
-      If(instanceIndex.lessThan(instances), () => {
-        const out = test(float(inputStorage.element(instanceIndex).x));
-        Stack(new FuzzResultNode(out, writeOutput));
-      });
-    })().compute(totalRows),
-  );
-
-  const outputKind = resolvedKind;
-  const outputCount = resolvedOutputCount;
-  if (outputKind === null || outputCount < 1) {
-    throw new Error(
-      `gpuFuzzTest "${name}": failed to resolve the output type of the test expression.`,
-    );
-  }
-
-  // Compute CPU references after type resolution so the expected component
-  // count is validated against the real GPU output width. Keep references in
-  // f64: storing 32-bit integer expectations in Float32Array would round
-  // values like 16777217 down to f32 and hide precision mismatches.
-  const expectedValues = new Float64Array(instances * 4);
-  for (let i = 0; i < instances; i++) {
-    const [a, b, c, d] = padExpected(expected(inputValues[i], i), outputCount);
-    expectedValues.set([a, b, c, d], i * 4);
-  }
-
+  const capture = captureShaderErrors(renderer);
   let actualData: Float32Array | Int32Array | Uint32Array;
-  if (outputKind === "uint") {
-    actualData = await readBufferAs(renderer, uintBuffer, Uint32Array);
-  } else if (outputKind === "int") {
-    actualData = await readBufferAs(renderer, intBuffer, Int32Array);
-  } else {
-    actualData = await readStorage(renderer, floatBuffer);
-  }
-  const canaryData = await readStorage(renderer, canaryBuffer);
+  let canaryData: Float32Array;
+  try {
+    await renderer.computeAsync(
+      Fn(() => {
+        resolvedKind = null;
+        resolvedOutputCount = 0;
 
-  // Canary check: if the kernel failed to build, the canary will be
-  // missing (read back as 0), preventing silent false positives from
-  // stale-kernel execution on WebGL2 fallback.
-  const canaryActual = canaryData[canaryRow * 4];
-  if (canaryActual !== canaryValue) {
-    throw new Error(
-      `gpuFuzzTest "${name}": the compute kernel never ran (canary mismatch — got ${formatFloat(canaryActual)}, expected ${formatFloat(canaryValue)}). ` +
-        `This usually means the shader failed to build (invalid WGSL) ` +
-        `and the failure was only reported asynchronously — check the browser console.`,
+        If(instanceIndex.equal(canaryRow), () => {
+          canaryStorage.element(instanceIndex).assign(vec4(canaryValue, 0, 0, 0));
+        });
+
+        If(instanceIndex.lessThan(instances), () => {
+          const out = test(float(inputStorage.element(instanceIndex).x));
+          Stack(new FuzzResultNode(out, writeOutput));
+        });
+      })().compute(totalRows),
     );
-  }
 
-  // Compare directly against the CPU-side reference array — no GPU roundtrip.
-  const expectedData = expectedValues;
+    const outputKind = resolvedKind;
+    const outputCount = resolvedOutputCount;
+    if (outputKind === null || outputCount < 1) {
+      throw new Error(
+        `gpuFuzzTest "${name}": failed to resolve the output type of the test expression.`,
+      );
+    }
 
-  const failures: string[] = [];
-  for (let i = 0; i < instances; i++) {
-    for (let c = 0; c < 4; c++) {
-      const a = actualData[i * 4 + c];
-      const e = expectedData[i * 4 + c];
-      if (!compare(a, e, tolerance)) {
-        failures.push(
-          `instance ${i} (input ${formatFloat(inputValues[i])}), component ${c}: ` +
-            `${formatFloat(a)} !== ${formatFloat(e)} (tolerance ${describeTolerance(toleranceSpec)})`,
-        );
-        break;
+    // Compute CPU references after type resolution so the expected component
+    // count is validated against the real GPU output width. Keep references in
+    // f64: storing 32-bit integer expectations in Float32Array would round
+    // values like 16777217 down to f32 and hide precision mismatches.
+    const expectedValues = new Float64Array(instances * 4);
+    for (let i = 0; i < instances; i++) {
+      const [a, b, c, d] = padExpected(expected(inputValues[i], i), outputCount);
+      expectedValues.set([a, b, c, d], i * 4);
+    }
+
+    if (outputKind === "uint") {
+      actualData = await readBufferAs(renderer, uintBuffer, Uint32Array);
+    } else if (outputKind === "int") {
+      actualData = await readBufferAs(renderer, intBuffer, Int32Array);
+    } else {
+      actualData = await readStorage(renderer, floatBuffer);
+    }
+    canaryData = await readStorage(renderer, canaryBuffer);
+
+    const canaryActual = canaryData[canaryRow * 4];
+    if (canaryActual !== canaryValue) {
+      const diagnostics = await capture.finish();
+      throw new Error(
+        `gpuFuzzTest "${name}": the compute kernel never ran (canary mismatch — got ${formatFloat(canaryActual)}, expected ${formatFloat(canaryValue)}). ` +
+          `This usually means the shader failed to build (invalid WGSL) ` +
+          `and the failure was only reported asynchronously — check the browser console.` +
+          (diagnostics ? `\n\nUnderlying shader diagnostics:\n${diagnostics}` : ""),
+      );
+    }
+
+    // Compare directly against the CPU-side reference array — no GPU roundtrip.
+    const expectedData = expectedValues;
+
+    const failures: string[] = [];
+    for (let i = 0; i < instances; i++) {
+      for (let c = 0; c < 4; c++) {
+        const a = actualData[i * 4 + c];
+        const e = expectedData[i * 4 + c];
+        if (!compare(a, e, tolerance)) {
+          failures.push(
+            `instance ${i} (input ${formatFloat(inputValues[i])}), component ${c}: ` +
+              `${formatFloat(a)} !== ${formatFloat(e)} (tolerance ${describeTolerance(toleranceSpec)})`,
+          );
+          break;
+        }
       }
     }
-  }
 
-  if (failures.length > 0) {
-    const shown = failures.slice(0, 10);
-    const more =
-      failures.length > shown.length ? `\n  ...and ${failures.length - shown.length} more` : "";
-    throw new Error(
-      `gpuFuzzTest "${name}" failed (${failures.length}/${instances} instances):\n` +
-        shown.map((f) => `  - ${f}`).join("\n") +
-        more,
-    );
+    if (failures.length > 0) {
+      const shown = failures.slice(0, 10);
+      const more =
+        failures.length > shown.length ? `\n  ...and ${failures.length - shown.length} more` : "";
+      throw new Error(
+        `gpuFuzzTest "${name}" failed (${failures.length}/${instances} instances):\n` +
+          shown.map((f) => `  - ${f}`).join("\n") +
+          more,
+      );
+    }
+  } finally {
+    await capture.finish();
   }
 }
 
@@ -367,6 +373,18 @@ export async function gpuFuzzTest(name: string, spec: FuzzSpec): Promise<void> {
   // Validate pure spec input before any GPU work: a bad tolerance or instance
   // count must be reported identically in every environment, including ones
   // where no requested backend is available.
+  if (spec === null || typeof spec !== "object") {
+    throw new TypeError(
+      `[vitest-browser-three] gpuFuzzTest "${name}": spec must be an object, got ${spec === null ? "null" : typeof spec}.`,
+    );
+  }
+  for (const field of ["input", "test", "expected"] as const) {
+    if (typeof spec[field] !== "function") {
+      throw new TypeError(
+        `[vitest-browser-three] gpuFuzzTest "${name}": spec.${field} must be a function, got ${spec[field] === null ? "null" : typeof spec[field]}.`,
+      );
+    }
+  }
   if (!Number.isInteger(spec.instances) || spec.instances < 1) {
     throw new Error(
       `[vitest-browser-three] gpuFuzzTest "${name}": instances must be a positive integer.`,

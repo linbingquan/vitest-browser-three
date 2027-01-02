@@ -80,8 +80,11 @@ export async function resolveAvailableBackends(
   context: string,
 ): Promise<BackendName[]> {
   const available: BackendName[] = [];
+  const seen = new Set<BackendName>();
   for (const backend of requested) {
     assertBackend(backend, context);
+    if (seen.has(backend)) continue;
+    seen.add(backend);
     if (await isBackendAvailable(backend)) {
       available.push(backend);
     } else {

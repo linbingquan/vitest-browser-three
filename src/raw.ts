@@ -13,6 +13,7 @@ import type { WebGPURenderer, StorageInstancedBufferAttribute } from "three/webg
 import type { BufferAttribute } from "three";
 import { readBufferAs } from "./readback.ts";
 import { assertBackend, getRenderer, type BackendName } from "./context.ts";
+import { captureShaderErrors } from "./shader-errors.ts";
 
 export interface RawComputeTestOptions {
   /**
@@ -59,6 +60,11 @@ export interface RawComputeTestContext {
  * (not workgroup count). `instanceIndex` ranges from `0` to `totalInvocations - 1`.
  * The optional second argument groups threads into workgroups; omit it or use `[1]`
  * for single-thread-per-workgroup dispatch.
+ *
+ * **WebGL2 fallback note**: storage writes must use bare `instanceIndex`
+ * (`buffer.element(instanceIndex).assign(...)`); constant indices or offsets
+ * collapse to slot 0, and atomic operations are WebGPU-only. Shader compile
+ * errors are reported as an error rather than silently returning zeroes.
  *
  * @param name - Test name used in skip/failure messages.
  * @param options - Backend and required feature. See {@link RawComputeTestOptions}.
@@ -126,7 +132,22 @@ export async function rawComputeTest(
     }
   }
 
-  await fn({ renderer });
+  // Unlike gpuTest, rawComputeTest has no canary: a failed kernel simply
+  // writes nothing and readback returns a zeroed buffer. Capture three.js's
+  // shader diagnostics and reject instead of letting the callback silently
+  // assert against stale/zero data.
+  const capture = captureShaderErrors(renderer);
+  try {
+    await fn({ renderer });
+    const diagnostics = await capture.finish();
+    if (diagnostics) {
+      throw new Error(
+        `[vitest-browser-three] rawComputeTest "${name}": shader compilation failed:\n${diagnostics}`,
+      );
+    }
+  } finally {
+    await capture.finish();
+  }
 }
 
 /**
@@ -137,7 +158,11 @@ export async function rawComputeTest(
  * values exactly.
  *
  * **Important**: Pass `buffer.value` (the `StorageInstancedBufferAttribute`),
- * not the TSL node returned by `storage()` or `instancedArray().toAtomic()`.
+ * not the TSL node returned by `instancedArray()` / `storage()` / `.toAtomic()`.
+ * Create the storage node via `instancedArray(count, 'uint')` or
+ * `storage(new StorageInstancedBufferAttribute(array, itemSize), 'uint', count)`:
+ * passing a bare TypedArray to `storage()` leaves `.value` as a TypedArray,
+ * which cannot be dispatched or read back.
  *
  * **Type note**: The parameter type is intentionally broad (`BufferAttribute`
  * | `StorageInstancedBufferAttribute`) because three.js's `storage()` node
@@ -150,7 +175,7 @@ export async function rawComputeTest(
  *
  * @example
  * ```ts
- * const buffer = storage(new Uint32Array([0]), 'uint');
+ * const buffer = instancedArray(1, 'uint');
  * // ... dispatch compute kernel that modifies buffer ...
  * const data = await readUintBuffer(renderer, buffer.value);
  * expect(data[0]).toBe(123);
@@ -171,7 +196,11 @@ export async function readUintBuffer(
  * integer values exactly.
  *
  * **Important**: Pass `buffer.value` (the `StorageInstancedBufferAttribute`),
- * not the TSL node returned by `storage()` or `instancedArray().toAtomic()`.
+ * not the TSL node returned by `instancedArray()` / `storage()` / `.toAtomic()`.
+ * Create the storage node via `instancedArray(count, 'int')` or
+ * `storage(new StorageInstancedBufferAttribute(array, itemSize), 'int', count)`:
+ * passing a bare TypedArray to `storage()` leaves `.value` as a TypedArray,
+ * which cannot be dispatched or read back.
  *
  * **Type note**: The parameter type is intentionally broad (`BufferAttribute`
  * | `StorageInstancedBufferAttribute`) because three.js's `storage()` node
@@ -184,7 +213,7 @@ export async function readUintBuffer(
  *
  * @example
  * ```ts
- * const buffer = storage(new Int32Array([0]), 'int');
+ * const buffer = instancedArray(1, 'int');
  * // ... dispatch compute kernel that modifies buffer ...
  * const data = await readIntBuffer(renderer, buffer.value);
  * expect(data[0]).toBe(-1);

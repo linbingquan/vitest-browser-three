@@ -118,17 +118,17 @@ On three.js r0.185, unused storage nodes can break buffer registration:
 
 ```ts
 // BAD: unused buffer causes registration failure
-const unused = storage(new Float32Array([0]), "float");
+const unused = instancedArray(1, "float");
 const kernel = Fn(() => {
   // unused is never used in the kernel
 })().compute(1);
 ```
 
 ```ts
-// GOOD: only create buffers that are actually used
-const buffer = storage(new Float32Array([0]), "float");
+// GOOD: only create buffers that are actually used; bare instanceIndex for WebGL2 writes
+const buffer = instancedArray(1, "float");
 const kernel = Fn(() => {
-  buffer.element(uint(0)).assign(float(1));
+  buffer.element(instanceIndex).assign(float(1));
 })().compute(1);
 ```
 
@@ -148,7 +148,9 @@ closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
 
 ### Matrix Assertion Stride
 
-Each `mat4` assertion occupies 4 rows. Set `maxAssertions` accordingly:
+Internally each assertion gets a 4-row stride (one row per matrix column), but
+`maxAssertions` counts **assertions**, not rows — with the default 64 you can
+issue up to 63 assertions of any supported type, including matrices:
 
 ```ts
 import { it } from "vitest";
@@ -160,12 +162,11 @@ it("matrices", async () => {
   await gpuTest(
     "matrices",
     ({ closeAbs }) => {
-      // 2 mat4 assertions = 8 rows needed
       const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
       closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
       closeAbs(rot.mul(vec4(0, 1, 0, 1)), vec4(-1, 0, 0, 1), 1e-6);
     },
-    { maxAssertions: 8 },
+    { maxAssertions: 3 }, // 2 assertions + 1 canary slot
   );
 });
 ```

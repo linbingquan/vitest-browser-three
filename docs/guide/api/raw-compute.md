@@ -124,6 +124,14 @@ it("subgroup operations", async () => {
 });
 ```
 
+## WebGL2 Transform-Feedback Constraints
+
+The WebGL2 fallback of `WebGPURenderer` implements compute via transform feedback:
+
+- **Storage writes must use bare `instanceIndex`** (e.g. `buffer.element(instanceIndex).assign(...)`). Constant indices (`buffer.element(0)`) or arithmetic offsets collapse to slot 0, so multiple writes overwrite each other. See `docs/DECISIONS.md` for details.
+- **Atomic operations are WebGPU-only.** Kernels using `atomicAdd` / `atomicStore` / `atomicOr` etc. should set `{ backend: "webgpu" }`; on WebGL2 the GLSL shader fails to compile. `rawComputeTest` now surfaces those shader diagnostics as an error instead of silently returning a zeroed buffer.
+- **Storage buffers must be created with a storage attribute**, via `instancedArray(count, type)` or `storage(new StorageInstancedBufferAttribute(array, itemSize), type, count)`. Passing a bare TypedArray to `storage()` leaves `.value` as a TypedArray and cannot be dispatched or read back.
+
 ## Soft Skip Behavior
 
 If the backend is unavailable, the required feature is not supported,

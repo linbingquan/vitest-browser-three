@@ -47,8 +47,12 @@ export async function readBufferAs<T extends TypedArray>(
   // Runtime check replaces the unchecked cast: a non-storage attribute
   // fails with a clear message instead of a cryptic backend error.
   if (!(buffer instanceof StorageInstancedBufferAttribute)) {
+    const got = buffer == null ? String(buffer) : (buffer.constructor?.name ?? typeof buffer);
+    const hint = ArrayBuffer.isView(buffer)
+      ? ` A raw TypedArray is not a storage attribute; create one with instancedArray(count, "uint") or storage(new StorageInstancedBufferAttribute(array, itemSize), "uint", count) and pass its .value.`
+      : " Pass the StorageInstancedBufferAttribute (node.value), not the TSL node or a plain BufferAttribute.";
     throw new Error(
-      `[vitest-browser-three] readBufferAs requires a StorageInstancedBufferAttribute, got ${buffer == null ? String(buffer) : (buffer.constructor?.name ?? typeof buffer)}.`,
+      `[vitest-browser-three] readBufferAs requires a StorageInstancedBufferAttribute, got ${got}.${hint}`,
     );
   }
   let arrayBuffer: ArrayBuffer;

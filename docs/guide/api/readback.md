@@ -29,6 +29,11 @@ console.log(data[0]); // 64
 
 **Note**: Pass `buffer.value` explicitly (the underlying `StorageInstancedBufferAttribute`), not the TSL node. The `.value` property provides the actual attribute that the GPU backend can read from.
 
+Create the storage node with `instancedArray(count, "uint")` or
+`storage(new StorageInstancedBufferAttribute(array, itemSize), "uint", count)`.
+Passing a bare TypedArray to `storage()` leaves `.value` as a TypedArray,
+which cannot be dispatched or read back.
+
 ```ts
 const buffer = instancedArray(1, "uint").toAtomic();
 // buffer is a TSL node; buffer.value is the StorageInstancedBufferAttribute

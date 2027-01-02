@@ -1,5 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { float, int, uint, ivec2, ivec4, uvec2, vec2, vec3, vec4, mat4 } from "three/tsl";
+import {
+  float,
+  int,
+  uint,
+  ivec2,
+  ivec4,
+  uvec2,
+  vec2,
+  vec3,
+  vec4,
+  mat4,
+  Fn,
+  instancedArray,
+  atomicAdd,
+} from "three/tsl";
 import { Matrix4, StorageInstancedBufferAttribute } from "three/webgpu";
 import {
   gpuTest,
@@ -220,5 +234,129 @@ describe("follow-up regressions from the fix audit", () => {
 
   it("isBackendAvailable rejects unknown backend names instead of returning false", async () => {
     await expect(isBackendAvailable("bogus" as never)).rejects.toThrow(/backend/i);
+  });
+});
+
+describe("published-package black-box regression findings", () => {
+  it("duplicate requested backends must not dispatch twice", async () => {
+    let singleCalls = 0;
+    await gpuTest(
+      "dedupe-single",
+      ({ eq }) => {
+        singleCalls++;
+        eq(float(1), float(1));
+      },
+      { backends: ["webgl"] },
+    );
+
+    let duplicateCalls = 0;
+    await gpuTest(
+      "dedupe-dup",
+      ({ eq }) => {
+        duplicateCalls++;
+        eq(float(1), float(1));
+      },
+      { backends: ["webgl", "webgl"] },
+    );
+
+    expect(duplicateCalls).toBe(singleCalls);
+  });
+
+  it("gpuTest must validate the callback with a clear error", async () => {
+    await expect(
+      gpuTest("missing-callback", undefined as any, { backends: ["webgl"] }),
+    ).rejects.toThrow(/\[vitest-browser-three\].*missing-callback.*callback must be a function/);
+  });
+
+  it("gpuTest must validate that actual is a TSL node", async () => {
+    await expect(
+      gpuTest("bad-actual", ({ eq }) => eq(1 as any, float(1)), { backends: ["webgl"] }),
+    ).rejects.toThrow(/\[vitest-browser-three\].*actual.*TSL node/);
+  });
+
+  it("gpuFuzzTest must validate the spec and callbacks", async () => {
+    await expect(gpuFuzzTest("missing-spec", undefined as any)).rejects.toThrow(
+      /\[vitest-browser-three\].*spec must be an object/,
+    );
+    await expect(
+      gpuFuzzTest("bad-input", {
+        instances: 2,
+        input: undefined as any,
+        test: (x) => x,
+        expected: (x) => x,
+      }),
+    ).rejects.toThrow(/\[vitest-browser-three\].*input.*must be a function/);
+  });
+
+  it("canary failures must include the underlying shader diagnostics", async () => {
+    await expect(
+      gpuTest(
+        "nan-literal-diagnostics",
+        ({ closeRel }) => {
+          closeRel(float(Number.NaN).add(1), float(1));
+        },
+        { backends: ["webgl"] },
+      ),
+    ).rejects.toThrow(
+      /canary mismatch[\s\S]*(Error while parsing WGSL|Shader Error|undeclared identifier)/i,
+    );
+  });
+
+  it("mixed int/uint assertions must work on WebGL2", async () => {
+    // Complements the scalar precision checks above: this case specifically
+    // exercises int and uint storage kinds inside a single WebGL2 kernel.
+    await gpuTest(
+      "mixed-int-uint",
+      ({ eq, greaterThan }) => {
+        eq(int(16777217), int(16777217));
+        eq(uint(16777217), uint(16777217));
+        greaterThan(int(-1), int(-2));
+      },
+      { backends: ["webgl"] },
+    );
+
+    await expect(
+      gpuTest(
+        "mixed-int-uint-fail",
+        ({ eq }) => {
+          eq(int(16777217), int(16777217));
+          eq(uint(16777217), uint(16777218));
+        },
+        { backends: ["webgl"] },
+      ),
+    ).rejects.toThrow(/16777218/);
+  });
+
+  it("rawComputeTest must report shader compile errors instead of silently passing", async () => {
+    await expect(
+      rawComputeTest("gl-atomic-compile-error", { backend: "webgl" }, async ({ renderer }) => {
+        const counter = instancedArray(1, "uint").toAtomic();
+        const kernel = Fn(() => {
+          atomicAdd(counter.element(uint(0)), uint(1));
+        })().compute(64, [8]);
+        await renderer.computeAsync(kernel);
+        await readUintBuffer(renderer, counter.value);
+      }),
+    ).rejects.toThrow(/shader error|compile|atomic/i);
+  });
+
+  it("readback helper must give an actionable hint for raw TypedArray arguments", async () => {
+    await rawComputeTest("typed-array-hint", { backend: "webgpu" }, async ({ renderer }) => {
+      await expect(readUintBuffer(renderer, new Uint32Array([1]) as any)).rejects.toThrow(
+        /instancedArray/,
+      );
+    });
+  });
+
+  it("documented maxAssertions counts assertions, not matrix rows", async () => {
+    await gpuTest(
+      "mat-stride",
+      ({ closeAbs }) => {
+        const rot = mat4(new Matrix4().makeRotationZ(Math.PI / 2));
+        closeAbs(rot.mul(vec4(1, 0, 0, 1)), vec4(0, 1, 0, 1), 1e-6);
+        closeAbs(rot.mul(vec4(0, 1, 0, 1)), vec4(-1, 0, 0, 1), 1e-6);
+      },
+      { maxAssertions: 3, backends: ["webgl"] },
+    );
   });
 });

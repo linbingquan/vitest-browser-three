@@ -16,6 +16,7 @@ import { compareComponents, describeFailure } from "./compare.ts";
 import { cpuToNode, isNode, type StorageKind } from "./convert.ts";
 import { AssertionNode } from "./assertion-node.ts";
 import { formatFloat } from "./format.ts";
+import { captureShaderErrors } from "../shader-errors.ts";
 
 /** Anything an assertion can compare against: a TSL node or a CPU-side constant. */
 export type ExpectedValue = Node | number | number[] | TypedArray;
@@ -42,9 +43,10 @@ export const DEFAULT_TOLERANCE = 1e-6;
 export interface GPURunOptions {
   /**
    * Upper bound on assertions per gpuTest call. Buffers are sized
-   * `maxAssertions * MAX_COLUMNS` rows. The last row is reserved for the canary
-   * value, so the maximum number of actual assertions is `maxAssertions - 1`.
-   * Default 64 (i.e., up to 63 assertions).
+   * `maxAssertions * MAX_COLUMNS` rows (a 4-row stride per assertion: one row
+   * per matrix column, unused rows padded). The last row is reserved for the
+   * canary value, so the maximum number of actual assertions is
+   * `maxAssertions - 1`. Default 64 (i.e., up to 63 assertions of any type).
    */
   maxAssertions?: number;
   /**
@@ -55,6 +57,23 @@ export interface GPURunOptions {
   backends?: readonly BackendName[];
 }
 
+interface BackendResult {
+  failures: string[];
+  dump: string;
+  hint: string;
+  kinds: StorageKind[];
+}
+
+/** Canary failure carrying the resolved storage kinds for WebGL2 recovery. */
+class CanaryFailure extends Error {
+  constructor(
+    message: string,
+    readonly kinds: StorageKind[],
+  ) {
+    super(message);
+  }
+}
+
 /** Implementation of gpuTest for a single backend; see gpuTest for contract. */
 export async function runBackend(
   name: string,
@@ -62,6 +81,48 @@ export async function runBackend(
   maxAssertions: number,
   backend: BackendName,
 ): Promise<void> {
+  let result: BackendResult;
+  try {
+    result = await executeBackend(name, fn, maxAssertions, backend);
+  } catch (error) {
+    // WebGL2 transform feedback cannot register ivec4 and uvec4 storage
+    // buffers in the same program. Retry with one kernel per storage kind so
+    // mixed int/uint assertions still work on the WebGL2 fallback.
+    if (
+      backend !== "webgl" ||
+      !(error instanceof CanaryFailure) ||
+      !(error.kinds.includes("int") && error.kinds.includes("uint"))
+    ) {
+      throw error;
+    }
+    const results: BackendResult[] = [];
+    for (const kind of (["float", "int", "uint"] as const).filter((k) => error.kinds.includes(k))) {
+      results.push(await executeBackend(name, fn, maxAssertions, backend, kind));
+    }
+    result = {
+      failures: results.flatMap((r) => r.failures),
+      dump: results
+        .map((r) => r.dump)
+        .filter(Boolean)
+        .join("\n"),
+      hint: results.map((r) => r.hint).find(Boolean) ?? "",
+      kinds: error.kinds,
+    };
+  }
+  if (result.failures.length > 0) {
+    throw new Error(
+      `gpuTest "${name}" failed:\n${result.failures.map((f) => `  - ${f}`).join("\n")}\n\n${result.dump}${result.hint}`,
+    );
+  }
+}
+
+async function executeBackend(
+  name: string,
+  fn: (assert: GPUAssert) => void,
+  maxAssertions: number,
+  backend: BackendName,
+  kindFilter?: StorageKind,
+): Promise<BackendResult> {
   const totalRows = maxAssertions * MAX_COLUMNS;
   const canaryRow = totalRows - 1;
   const maxUsableAssertions = maxAssertions - 1;
@@ -108,6 +169,11 @@ export async function runBackend(
   const makeAssertion =
     (kind: AssertionKind, tolerance: number, message?: string) =>
     (actual: Node, expected: Node) => {
+      if (!isNode(actual)) {
+        throw new TypeError(
+          `[vitest-browser-three] gpuTest "${name}": actual value must be a TSL node, got ${actual === null ? "null" : typeof actual}.`,
+        );
+      }
       if (nodes.length >= maxUsableAssertions) {
         throw new Error(
           `gpuTest "${name}": exceeded maxAssertions (${maxAssertions}); raise it via options.`,
@@ -116,6 +182,7 @@ export async function runBackend(
       const baseRow = nodes.length * MAX_COLUMNS;
 
       const writeColumn = (c: number, actualVec4: Node, expectedVec4: Node, kind: StorageKind) => {
+        if (kindFilter !== undefined && kind !== kindFilter) return;
         If(instanceIndex.equal(baseRow + c), () => {
           if (kind === "int") {
             actualIntStorage ??= storageWithCount(actualIntBuffer, "ivec4", totalRows);
@@ -194,20 +261,30 @@ export async function runBackend(
     }
   })().compute(totalRows);
 
-  await renderer.computeAsync(kernel);
+  const capture = captureShaderErrors(renderer);
+  let actualData: Float32Array;
+  try {
+    await renderer.computeAsync(kernel);
 
-  // WebGL2 storage buffers are effectively single-read: read each buffer once
-  // and share the arrays between the canary check and the comparisons.
-  const actualData = await readStorage(renderer, actualBuffer);
+    // WebGL2 storage buffers are effectively single-read: read each buffer once
+    // and share the arrays between the canary check and the comparisons.
+    actualData = await readStorage(renderer, actualBuffer);
 
-  const canaryActual = actualData[canaryRow * 4];
-  if (canaryActual !== canaryValue) {
-    throw new Error(
-      `gpuTest "${name}": the compute kernel never ran (canary mismatch — got ${formatFloat(canaryActual)}, expected ${formatFloat(canaryValue)}). ` +
-        `This usually means the shader failed to build (invalid WGSL, e.g. a NaN or otherwise malformed literal reaching generated shader source) ` +
-        `and the failure was only reported asynchronously — check the browser console for the underlying GPU compile error. ` +
-        `Without the canary, every assertion would have silently compared a never-written 0 against a never-written 0 and passed.`,
-    );
+    const allKinds = [...new Set(nodes.map((node) => node.resolvedStorageKind))];
+    const canaryActual = actualData[canaryRow * 4];
+    if (canaryActual !== canaryValue) {
+      const diagnostics = await capture.finish();
+      throw new CanaryFailure(
+        `gpuTest "${name}": the compute kernel never ran (canary mismatch — got ${formatFloat(canaryActual)}, expected ${formatFloat(canaryValue)}). ` +
+          `This usually means the shader failed to build (invalid WGSL, e.g. a NaN or otherwise malformed literal reaching generated shader source) ` +
+          `and the failure was only reported asynchronously — check the browser console for the underlying GPU compile error. ` +
+          `Without the canary, every assertion would have silently compared a never-written 0 against a never-written 0 and passed.` +
+          (diagnostics ? `\n\nUnderlying shader diagnostics:\n${diagnostics}` : ""),
+        allKinds,
+      );
+    }
+  } finally {
+    await capture.finish();
   }
 
   // Check BEFORE reading expectedStorage: with zero assertions it is never
@@ -219,7 +296,11 @@ export async function runBackend(
 
   // Read each buffer at most once (WebGL2 storage buffers are single-read),
   // and only read integer buffers when an assertion actually used them.
-  const usedKinds = new Set(nodes.map((node) => node.resolvedStorageKind));
+  const usedKinds = new Set(
+    nodes
+      .filter((node) => kindFilter === undefined || node.resolvedStorageKind === kindFilter)
+      .map((node) => node.resolvedStorageKind),
+  );
   // expectedBuffer is written only by float assertions; reading an untouched
   // storage buffer trips three r0.185's "reading 'size'" backend error.
   const expectedFloat = usedKinds.has("float") ? await readStorage(renderer, expectedBuffer) : null;
@@ -262,6 +343,7 @@ export async function runBackend(
   const failures: string[] = [];
   const failedIds: number[] = [];
   nodes.forEach((node, id) => {
+    if (kindFilter !== undefined && node.resolvedStorageKind !== kindFilter) return;
     const { actual, expected } = collectNode(node);
     const label = node.message || `${name} #${id}`;
     const results = compareComponents(actual, expected, node.kind, node.tolerance);
@@ -294,10 +376,14 @@ export async function runBackend(
           return transposeHint(node.resolvedType, actual, expected, node.kind, node.tolerance);
         })
         .find(Boolean) ?? "";
-    throw new Error(
-      `gpuTest "${name}" failed:\n${failures.map((f) => `  - ${f}`).join("\n")}\n\n${dump}${hint}`,
-    );
+    return {
+      failures,
+      dump,
+      hint,
+      kinds: [...usedKinds],
+    };
   }
+  return { failures: [], dump: "", hint: "", kinds: [...usedKinds] };
 }
 
 /**
@@ -357,6 +443,11 @@ export async function gpuTest(
   fn: (assert: GPUAssert) => void,
   options: GPURunOptions = {},
 ): Promise<void> {
+  if (typeof fn !== "function") {
+    throw new TypeError(
+      `[vitest-browser-three] gpuTest "${name}": callback must be a function, got ${fn === null ? "null" : typeof fn}.`,
+    );
+  }
   const maxAssertions = options.maxAssertions ?? 64;
   if (!Number.isInteger(maxAssertions) || maxAssertions < 1) {
     throw new Error(

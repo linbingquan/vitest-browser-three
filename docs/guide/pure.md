@@ -144,11 +144,12 @@ import { storage, Fn, uint } from "three/tsl";
 it("atomic counter via rawComputeTest", async () => {
   await rawComputeTest("atomic add", { backend: "webgpu" }, async ({ renderer }) => {
     // Create an integer storage buffer
-    const buffer = storage(new Uint32Array([0]), "uint");
+    const buffer = instancedArray(1, "uint");
 
     // Build a kernel that increments the counter
+    // Use bare instanceIndex for storage writes on the WebGL2 fallback.
     const kernel = Fn(() => {
-      buffer.element(0).assign(buffer.element(0).add(uint(1)));
+      buffer.element(instanceIndex).assign(buffer.element(instanceIndex).add(uint(1)));
     })().compute(1);
 
     await renderer.computeAsync(kernel);

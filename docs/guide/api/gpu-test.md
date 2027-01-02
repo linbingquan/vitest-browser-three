@@ -10,12 +10,12 @@ gpuTest(name: string, fn: (ctx: GPUAssert) => void, options?: GPURunOptions): Pr
 
 ## Parameters
 
-| Parameter               | Type            | Description                                                                                                                                                                                                                                                                     |
-| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                  | `string`        | Test name                                                                                                                                                                                                                                                                       |
-| `fn`                    | `(ctx) => void` | Callback receiving assertion context                                                                                                                                                                                                                                            |
-| `options.backends`      | `BackendName[]` | Backend(s) to test against                                                                                                                                                                                                                                                      |
-| `options.maxAssertions` | `number`        | Upper bound on assertion calls per test (default: 64). The library reserves one row (a vec4) for the canary value, so the maximum number of actual assertions is `maxAssertions - 1`. Each assertion uses 4 rows. Set `maxAssertions = N + 1` if you need exactly N assertions. |
+| Parameter               | Type            | Description                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                  | `string`        | Test name                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `fn`                    | `(ctx) => void` | Callback receiving assertion context                                                                                                                                                                                                                                                                                                                                                                        |
+| `options.backends`      | `BackendName[]` | Backend(s) to test against                                                                                                                                                                                                                                                                                                                                                                                  |
+| `options.maxAssertions` | `number`        | Upper bound on assertion calls per test (default: 64). The library reserves one row (a vec4) for the canary value, so the maximum number of actual assertions is `maxAssertions - 1`. Internally each assertion is allocated a 4-row stride (one row per matrix column, padding unused rows), so `maxAssertions` counts assertions, not rows. Set `maxAssertions = N + 1` if you need exactly N assertions. |
 
 ## Assertion Context
 
@@ -61,14 +61,14 @@ console.log(DEFAULT_TOLERANCE); // 1e-6
 
 ## Supported Types
 
-| Type                   | Recommended Assertions | Notes                                                                   |
-| ---------------------- | ---------------------- | ----------------------------------------------------------------------- |
-| `float`                | All                    | Standard case                                                           |
-| `int`, `uint`          | `eq`, relational       | Exact comparison; exact 32-bit storage/readback                         |
-| `ivec2..4`, `uvec2..4` | `eq`, relational       | Exact 32-bit integer storage/readback (never round-tripped via f32)     |
-| `vec2`, `vec3`, `vec4` | All                    | Component-wise comparison                                               |
-| `mat3`, `mat4`         | All                    | Each matrix assertion uses 3–4 rows; adjust `maxAssertions` accordingly |
-| `color()`              | `closeRel`, `closeAbs` | Normalized to `vec3`                                                    |
+| Type                   | Recommended Assertions | Notes                                                                                                       |
+| ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `float`                | All                    | Standard case                                                                                               |
+| `int`, `uint`          | `eq`, relational       | Exact comparison; exact 32-bit storage/readback                                                             |
+| `ivec2..4`, `uvec2..4` | `eq`, relational       | Exact 32-bit integer storage/readback (never round-tripped via f32)                                         |
+| `vec2`, `vec3`, `vec4` | All                    | Component-wise comparison                                                                                   |
+| `mat3`, `mat4`         | All                    | Each matrix column writes one row (3 for `mat3`, 4 for `mat4`); `maxAssertions` counts assertions, not rows |
+| `color()`              | `closeRel`, `closeAbs` | Normalized to `vec3`                                                                                        |
 
 **`int` / `uint` and `ivecN` / `uvecN`**: integer equality is exact — prefer
 `eq`. Integer scalars and vectors are stored and read back as exact 32-bit

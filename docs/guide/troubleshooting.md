@@ -118,12 +118,12 @@ Only create storage buffers that are actually used in the kernel:
 
 ```ts
 // BAD
-const unused = storage(new Float32Array([0]), "float");
+const unused = instancedArray(1, "float");
 
 // GOOD
-const used = storage(new Float32Array([0]), "float");
+const used = instancedArray(1, "float");
 const kernel = Fn(() => {
-  used.element(uint(0)).assign(float(1)); // used in kernel
+  used.element(instanceIndex).assign(float(1)); // used in kernel; bare instanceIndex for WebGL2
 })().compute(1);
 ```
 
